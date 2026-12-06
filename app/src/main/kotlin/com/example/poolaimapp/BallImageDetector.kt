@@ -2,22 +2,28 @@ package com.example.poolaimapp
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 
 data class DetectedBall(val x: Float, val y: Float, val radius: Float, val color: Int)
 
 object BallImageDetector {
+    /**
+     * Conservative image-only candidate detector.
+     * It filters by near-circular connected-component geometry; it is not a trained
+     * billiards detector and can still miss balls or return false positives.
+     */
     fun detect(source: Bitmap): List<DetectedBall> {
-        val maxSide = 700
+        val maxSide = 900
         val factor = min(1f, maxSide.toFloat() / max(source.width, source.height))
         val w = max(1, (source.width * factor).toInt())
         val h = max(1, (source.height * factor).toInt())
         val bitmap = Bitmap.createScaledBitmap(source, w, h, true)
         val pixels = IntArray(w * h)
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        val mask = BooleanArray(pixels.size)
 
+        val mask = BooleanArray(pixels.size)
         for (i in pixels.indices) {
             val c = pixels[i]
             val r = Color.red(c) / 255f
@@ -25,26 +31,27 @@ object BallImageDetector {
             val b = Color.blue(c) / 255f
             val hi = max(r, max(g, b))
             val lo = min(r, min(g, b))
-            val saturation = if (hi == 0f) 0f else (hi - lo) / hi
-            val value = hi
+            val saturation = if (hi <= 0.0001f) 0f else (hi - lo) / hi
             val hue = when {
-                hi == lo -> 0f
-                hi == r -> ((g - b) / (hi - lo) / 6f + 1f) % 1f
+                hi - lo < 0.0001f -> 0f
+                hi == r -> (((g - b) / (hi - lo) / 6f) + 1f) % 1f
                 hi == g -> ((b - r) / (hi - lo) + 2f) / 6f
                 else -> ((r - g) / (hi - lo) + 4f) / 6f
             }
-            val greenFelt = hue in 0.20f..0.48f && saturation > 0.18f && g > r * 0.9f
-            val ballLike = (saturation > 0.30f && value > 0.16f) ||
-                (saturation < 0.24f && (value > 0.78f || value < 0.17f))
-            mask[i] = !greenFelt && ballLike
+            val greenCloth = hue in 0.19f..0.49f &&
+                saturation > 0.16f && g > r * 0.88f && g > b * 0.88f
+            val likelyBallSurface =
+                (saturation > 0.28f && hi > 0.18f) ||
+                (saturation < 0.22f && (hi > 0.72f || hi < 0.20f))
+            mask[i] = !greenCloth && likelyBallSurface
         }
 
         val seen = BooleanArray(mask.size)
         val queue = IntArray(mask.size)
-        val found = ArrayList<DetectedBall>()
+        val candidates = ArrayList<DetectedBall>()
         val minSide = min(w, h)
-        val minDiameter = max(7, (minSide * 0.012f).toInt())
-        val maxDiameter = max(minDiameter + 1, (minSide * 0.15f).toInt())
+        val minDiameter = max(9, (minSide * 0.018f).toInt())
+        val maxDiameter = max(minDiameter + 1, (minSide * 0.095f).toInt())
 
         for (start in mask.indices) {
             if (!mask[start] || seen[start]) continue
@@ -58,41 +65,79 @@ object BallImageDetector {
             var maxY = 0
             var sumX = 0L
             var sumY = 0L
-            var count = 0
+            var perimeter = 0
             while (head < tail) {
                 val p = queue[head++]
                 val x = p % w
                 val y = p / w
-                minX = min(minX, x); maxX = max(maxX, x)
-                minY = min(minY, y); maxY = max(maxY, y)
-                sumX += x; sumY += y; count++
-                val neighbors = intArrayOf(
-                    if (x > 0) p - 1 else -1,
-                    if (x + 1 < w) p + 1 else -1,
-                    if (y > 0) p - w else -1,
-                    if (y + 1 < h) p + w else -1
-                )
-                for (n in neighbors) {
-                    if (n >= 0 && mask[n] && !seen[n]) {
-                        seen[n] = true
-                        queue[tail++] = n
+                minX = min(minX, x)
+                maxX = max(maxX, x)
+                minY = min(minY, y)
+                maxY = max(maxY, y)
+                sumX += x
+                sumY += y
+
+                if (x == 0 || !mask[p - 1]) perimeter++
+                if (x == w - 1 || !mask[p + 1]) perimeter++
+                if (y == 0 || !mask[p - w]) perimeter++
+                if (y == h - 1 || !mask[p + w]) perimeter++
+
+                for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        if (dx == 0 && dy == 0) continue
+                        val nx = x + dx
+                        val ny = y + dy
+                        if (nx !in 0 until w || ny !in 0 until h) continue
+                        val n = ny * w + nx
+                        if (mask[n] && !seen[n]) {
+                            seen[n] = true
+                            queue[tail++] = n
+                        }
                     }
                 }
             }
+
             val bw = maxX - minX + 1
             val bh = maxY - minY + 1
             val diameter = max(bw, bh)
-            val ratio = min(bw, bh).toFloat() / max(bw, bh).toFloat()
-            val fill = count.toFloat() / (bw * bh).toFloat()
-            if (diameter !in minDiameter..maxDiameter || ratio < 0.62f || fill < 0.28f) continue
-            val cx = sumX.toFloat() / count / w
-            val cy = sumY.toFloat() / count / h
-            val radius = (diameter.toFloat() / 2f) / max(w, h)
-            val centerX = (cx * source.width)
-            val centerY = (cy * source.height)
-            val radiusPx = radius * max(w, h) * (source.width.toFloat() / w)
-            found.add(DetectedBall(centerX, centerY, radiusPx, Color.YELLOW))
+            if (diameter !in minDiameter..maxDiameter) continue
+
+            val aspect = min(bw, bh).toFloat() / max(bw, bh).toFloat()
+            if (aspect < 0.76f) continue
+
+            val area = tail.toFloat()
+            val boxFill = area / (bw * bh).toFloat()
+            if (boxFill < 0.48f) continue
+
+            val circularity = (4.0 * PI * area) / (perimeter.toDouble() * perimeter.toDouble())
+            if (circularity < 0.38) continue
+
+            val cx = sumX.toFloat() / tail
+            val cy = sumY.toFloat() / tail
+            val scaleX = source.width.toFloat() / w
+            val scaleY = source.height.toFloat() / h
+            val radius = (bw + bh) * 0.25f * (scaleX + scaleY) * 0.5f
+            candidates.add(
+                DetectedBall(
+                    x = cx * scaleX,
+                    y = cy * scaleY,
+                    radius = radius,
+                    color = Color.YELLOW
+                )
+            )
         }
-        return found.sortedBy { it.x }
+
+        // Suppress overlapping detections produced by small highlights inside a ball.
+        val accepted = ArrayList<DetectedBall>()
+        for (candidate in candidates.sortedByDescending { it.radius }) {
+            val overlaps = accepted.any { kept ->
+                val dx = candidate.x - kept.x
+                val dy = candidate.y - kept.y
+                val minDistance = (candidate.radius + kept.radius) * 0.65f
+                dx * dx + dy * dy < minDistance * minDistance
+            }
+            if (!overlaps) accepted.add(candidate)
+        }
+        return accepted.sortedBy { it.x }
     }
 }
