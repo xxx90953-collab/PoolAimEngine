@@ -1,4 +1,4 @@
-name: Build Android PoolAimEngine AAR
+name: Build PoolAimEngine Android App and AAR
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
         run: |
           for attempt in 1 2 3 4; do
             echo "Android build attempt $attempt of 4"
-            if gradle testDebugUnitTest assembleRelease --no-daemon --refresh-dependencies; then
+            if gradle testDebugUnitTest assembleRelease assembleDebug --no-daemon --refresh-dependencies; then
               exit 0
             fi
             if [ "$attempt" -lt 4 ]; then
@@ -36,9 +36,11 @@ jobs:
             fi
           done
           exit 1
-      - name: Upload Android library
+      - name: Upload Android app and library
         uses: actions/upload-artifact@v4
         with:
-          name: PoolAimEngine-AAR
-          path: build/outputs/aar/*.aar
+          name: PoolAimEngine-APK-and-AAR
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            build/outputs/aar/*.aar
           if-no-files-found: error
