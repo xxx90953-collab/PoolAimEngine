@@ -11,7 +11,7 @@ import com.example.poolengine.*
 class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(PoolTablePreview())
+        setContentView(PoolTablePreview(this))
     }
 }
 
