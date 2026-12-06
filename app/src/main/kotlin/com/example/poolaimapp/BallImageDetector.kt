@@ -12,8 +12,8 @@ data class DetectedBall(val x: Float, val y: Float, val radius: Float, val color
 object BallImageDetector {
     /**
      * Conservative circular-ball detector for 8 Ball Pool screenshots.
-     * A candidate must have ball-like pixels throughout its interior, a
-     * circular transition at its edge, and the table-cloth color immediately outside.
+     * A candidate is scored from its circular silhouette and color transition.
+     * Detection deliberately does not depend on table-cloth hue or color.
      */
     fun detect(source: Bitmap): List<DetectedBall> {
         if (source.width < 20 || source.height < 20) return emptyList()
@@ -26,7 +26,6 @@ object BallImageDetector {
         val pixels = IntArray(w * h)
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
 
-        val felt = BooleanArray(pixels.size)
         val ballLike = BooleanArray(pixels.size)
         val hsv = FloatArray(3)
         for (i in pixels.indices) {
@@ -34,26 +33,12 @@ object BallImageDetector {
             Color.colorToHSV(color, hsv)
             val saturation = hsv[1]
             val value = hsv[2]
-            val red = Color.red(color)
-            val green = Color.green(color)
-            val blue = Color.blue(color)
-
-            // The standard 8 Ball Pool table uses blue/cyan felt.
-            // Some alternate tables use green felt, so support both while
-            // avoiding saturated royal-blue balls (which have little green).
-            val blueCyanFelt = hsv[0] in 175f..215f && saturation in 0.12f..0.78f &&
-                green > red * 1.18f && blue > red * 1.38f &&
-                green > blue * 0.48f
-            val greenFelt = hsv[0] in 72f..178f && saturation > 0.16f &&
-                green > red * 0.88f && green > blue * 0.78f
-            felt[i] = blueCyanFelt || greenFelt
-
-            // Ball surfaces: saturated colored paint (including green balls),
-            // the bright low-saturation cue/stripe white, or the dark 8-ball.
+            // Broad ball-surface classes only. Table color is intentionally
+            // not classified or excluded; the circular boundary is checked below.
             val colored = saturation >= 0.34f && value >= 0.16f
             val white = saturation <= 0.30f && value >= 0.70f
             val black = value <= 0.20f
-            ballLike[i] = !felt[i] && (colored || white || black)
+            ballLike[i] = colored || white || black
         }
 
         val shortSide = min(w, h).toFloat()
@@ -71,7 +56,8 @@ object BallImageDetector {
             val step = max(2, (r * 0.28f).toInt())
             val innerOffsets = ArrayList<Pair<Int, Int>>(angles * 3)
             val edgeOffsets = ArrayList<Pair<Int, Int>>(angles)
-            val outerOffsets = ArrayList<Pair<Int, Int>>(angles)
+            val innerBoundaryOffsets = ArrayList<Pair<Int, Int>>(angles)
+            val outerBoundaryOffsets = ArrayList<Pair<Int, Int>>(angles)
             for (i in 0 until angles) {
                 val a = 2.0 * Math.PI * i / angles
                 val dx = cos(a)
@@ -81,7 +67,8 @@ object BallImageDetector {
                     innerOffsets.add(Pair((dx * r * fraction).toInt(), (dy * r * fraction).toInt()))
                 }
                 edgeOffsets.add(Pair((dx * r * 0.91).toInt(), (dy * r * 0.91).toInt()))
-                outerOffsets.add(Pair((dx * r * 1.18).toInt(), (dy * r * 1.18).toInt()))
+                innerBoundaryOffsets.add(Pair((dx * r * 0.82).toInt(), (dy * r * 0.82).toInt()))
+                outerBoundaryOffsets.add(Pair((dx * r * 1.16).toInt(), (dy * r * 1.16).toInt()))
             }
 
             for (cy in r + 3 until h - r - 3 step step) {
@@ -100,15 +87,26 @@ object BallImageDetector {
                     val edgeRatio = edgeBall.toFloat() / angles
                     if (edgeRatio < 0.62f) continue
 
-                    var outsideFelt = 0
-                    for ((dx, dy) in outerOffsets) {
-                        if (felt[(cy + dy) * w + cx + dx]) outsideFelt++
+                    // Measure the color jump across the proposed circular rim.
+                    // This works on blue, green, red, or other table surfaces.
+                    var strongBoundary = 0
+                    for (i in 0 until angles) {
+                        val (ix, iy) = innerBoundaryOffsets[i]
+                        val (ox, oy) = outerBoundaryOffsets[i]
+                        val inside = pixels[(cy + iy) * w + cx + ix]
+                        val outside = pixels[(cy + oy) * w + cx + ox]
+                        val dr = Color.red(inside) - Color.red(outside)
+                        val dg = Color.green(inside) - Color.green(outside)
+                        val db = Color.blue(inside) - Color.blue(outside)
+                        val distance = kotlin.math.sqrt((dr * dr + dg * dg + db * db).toDouble())
+                        if (distance >= 42.0) strongBoundary++
                     }
-                    val feltRatio = outsideFelt.toFloat() / angles
-                    if (feltRatio < 0.48f) continue
+                    val boundaryRatio = strongBoundary.toFloat() / angles
+                    if (boundaryRatio < 0.56f) continue
 
-                    // Prefer candidates with a filled ball interior and a felt border.
-                    val score = interiorRatio * 0.48f + edgeRatio * 0.22f + feltRatio * 0.30f
+                    // Favor a filled interior, a visible circular rim, and a
+                    // consistent color transition; never score table hue.
+                    val score = interiorRatio * 0.42f + edgeRatio * 0.18f + boundaryRatio * 0.40f
                     candidates.add(ScoredBall(cx.toFloat(), cy.toFloat(), r.toFloat(), score))
                 }
             }
