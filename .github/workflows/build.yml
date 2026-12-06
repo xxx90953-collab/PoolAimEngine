@@ -1,4 +1,4 @@
-name: Build PoolAimEngine
+name: Build Android PoolAimEngine AAR
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
+  android-library:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -22,12 +22,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - name: Run tests with dependency retry
+      - name: Run unit tests and build AAR with retry
         shell: bash
         run: |
           for attempt in 1 2 3 4; do
-            echo "Gradle test attempt $attempt of 4"
-            if gradle test --no-daemon --refresh-dependencies; then
+            echo "Android build attempt $attempt of 4"
+            if gradle testDebugUnitTest assembleRelease --no-daemon --refresh-dependencies; then
               exit 0
             fi
             if [ "$attempt" -lt 4 ]; then
@@ -36,3 +36,9 @@ jobs:
             fi
           done
           exit 1
+      - name: Upload Android library
+        uses: actions/upload-artifact@v4
+        with:
+          name: PoolAimEngine-AAR
+          path: build/outputs/aar/*.aar
+          if-no-files-found: error
