@@ -13,7 +13,7 @@ object BallImageDetector {
     /**
      * Conservative circular-ball detector for 8 Ball Pool screenshots.
      * A candidate must have ball-like pixels throughout its interior, a
-     * circular transition at its edge, and green felt immediately outside.
+     * circular transition at its edge, and the table-cloth color immediately outside.
      */
     fun detect(source: Bitmap): List<DetectedBall> {
         if (source.width < 20 || source.height < 20) return emptyList()
@@ -38,9 +38,15 @@ object BallImageDetector {
             val green = Color.green(color)
             val blue = Color.blue(color)
 
-            // Table cloth is generally green/teal and has a green-dominant hue.
-            felt[i] = hsv[0] in 72f..178f && saturation > 0.16f &&
+            // The standard 8 Ball Pool table uses blue/cyan felt.
+            // Some alternate tables use green felt, so support both while
+            // avoiding saturated royal-blue balls (which have little green).
+            val blueCyanFelt = hsv[0] in 175f..215f && saturation in 0.12f..0.78f &&
+                green > red * 1.18f && blue > red * 1.38f &&
+                green > blue * 0.48f
+            val greenFelt = hsv[0] in 72f..178f && saturation > 0.16f &&
                 green > red * 0.88f && green > blue * 0.78f
+            felt[i] = blueCyanFelt || greenFelt
 
             // Ball surfaces: saturated colored paint (including green balls),
             // the bright low-saturation cue/stripe white, or the dark 8-ball.
