@@ -1,8 +1,8 @@
 package com.example.poolengine
 
-import kotlin.test.Test
-import kotlin.test.assertTrue
-import kotlin.test.assertNotNull
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class PoolPhysicsEngineTest {
     @Test fun stationaryBallsProducePaths() {
