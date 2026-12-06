@@ -47,7 +47,7 @@ object BallImageDetector {
             val colored = saturation >= 0.34f && value >= 0.16f
             val white = saturation <= 0.30f && value >= 0.70f
             val black = value <= 0.20f
-            ballLike[i] = colored || white || black
+            ballLike[i] = !felt[i] && (colored || white || black)
         }
 
         val shortSide = min(w, h).toFloat()
@@ -123,13 +123,73 @@ object BallImageDetector {
         val scaleX = source.width.toFloat() / w
         val scaleY = source.height.toFloat() / h
         return accepted.map {
+            val detectedColor = classifyBallColor(pixels, w, h, it.x.toInt(), it.y.toInt(), it.radius)
             DetectedBall(
                 it.x * scaleX,
                 it.y * scaleY,
                 it.radius * (scaleX + scaleY) * 0.5f,
-                Color.YELLOW
+                detectedColor
             )
         }.sortedBy { it.x }
+    }
+
+
+    /**
+     * 8 Ball Pool palette reference:
+     * 1/9 yellow, 2/10 blue, 3/11 red, 4/12 purple,
+     * 5/13 orange, 6/14 green, 7/15 dark maroon, 8 black;
+     * striped balls contain both white and their group color.
+     * This returns the closest visible base color for the overlay.
+     */
+    private fun classifyBallColor(
+        pixels: IntArray, width: Int, height: Int, cx: Int, cy: Int, radius: Float
+    ): Int {
+        val hsv = FloatArray(3)
+        val counts = IntArray(7) // yellow, blue, red, purple, orange, green, maroon
+        var whiteCount = 0
+        var darkCount = 0
+        val sampleRadius = max(2, (radius * 0.62f).toInt())
+        val r2 = sampleRadius * sampleRadius
+        for (dy in -sampleRadius..sampleRadius) {
+            for (dx in -sampleRadius..sampleRadius) {
+                if (dx * dx + dy * dy > r2) continue
+                val x = cx + dx
+                val y = cy + dy
+                if (x !in 0 until width || y !in 0 until height) continue
+                val c = pixels[y * width + x]
+                Color.colorToHSV(c, hsv)
+                val hue = hsv[0]
+                val sat = hsv[1]
+                val value = hsv[2]
+                if (sat < 0.28f && value > 0.72f) whiteCount++
+                if (value < 0.20f) darkCount++
+                if (sat < 0.34f || value < 0.18f) continue
+                when {
+                    hue < 14f || hue >= 345f -> {
+                        if (value < 0.58f) counts[6]++ else counts[2]++
+                    }
+                    hue < 38f -> counts[4]++
+                    hue < 68f -> counts[0]++
+                    hue < 175f -> counts[5]++
+                    hue < 255f -> counts[1]++
+                    hue < 325f -> counts[3]++
+                    else -> counts[2]++
+                }
+            }
+        }
+        val best = counts.indices.maxByOrNull { counts[it] } ?: 0
+        val bestCount = counts[best]
+        if (darkCount > bestCount && darkCount > whiteCount) return Color.BLACK
+        if (bestCount == 0) return Color.WHITE
+        return when (best) {
+            0 -> Color.rgb(245, 190, 35)       // yellow 1/9
+            1 -> Color.rgb(35, 105, 220)       // blue 2/10
+            2 -> Color.rgb(205, 45, 45)        // red 3/11
+            3 -> Color.rgb(130, 65, 175)       // purple 4/12
+            4 -> Color.rgb(235, 125, 35)       // orange 5/13
+            5 -> Color.rgb(35, 145, 75)        // green 6/14
+            else -> Color.rgb(115, 45, 40)     // maroon 7/15
+        }
     }
 
     private data class ScoredBall(
