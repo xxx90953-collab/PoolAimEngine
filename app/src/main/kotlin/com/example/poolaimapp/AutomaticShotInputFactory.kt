@@ -36,12 +36,13 @@ object AutomaticShotInputFactory {
             } ?: return@mapNotNull null
 
             val group = if (number == 0) BallGroup.CUE else PoolBall.groupFor(number, mode)
+            val scale = max(imageWidth, imageHeight).toFloat()
             val normalized = TablePoint(
-                (detection.x / imageWidth.toFloat()).coerceIn(0f, 1f),
-                (detection.y / imageHeight.toFloat()).coerceIn(0f, 1f)
+                detection.x / scale,
+                detection.y / scale
             )
             Triple(
-                PoolBall(number, normalized, detection.radius / min(imageWidth, imageHeight).toFloat(), group),
+                PoolBall(number, normalized, detection.radius / scale, group),
                 detection,
                 detection.confidence
             )
@@ -55,7 +56,15 @@ object AutomaticShotInputFactory {
 
         val allBalls = listOf(cue.first) + objects.map { it.first }
         val radius = allBalls.map { it.radius }.sorted().let { it[it.size / 2] }
-        val bounds = TableBounds(0.035f, 0.075f, 0.965f, 0.925f)
+        val scale = max(imageWidth, imageHeight).toFloat()
+        val imageRight = imageWidth / scale
+        val imageBottom = imageHeight / scale
+        val bounds = TableBounds(
+            imageRight * 0.035f,
+            imageBottom * 0.075f,
+            imageRight * 0.965f,
+            imageBottom * 0.925f
+        )
         val geometry = TableGeometry.rectangularSixPocket(bounds, max(radius, 0.001f))
 
         return Input(
