@@ -186,16 +186,24 @@ class FloatingOverlayService : Service() {
                             AutomaticShotSettings(estimatedCueSpeed = 0.55f)
                         )
                     }
+                    // Read the visible cue/guide direction separately from the automatic planner.
+                    val liveDirection = CueAimLineDetector.detect(source, tracked.detections)
+                    val liveProjection = liveDirection?.let {
+                        LiveAimProjectionEngine.project(tracked.detections, it, source.width, source.height)
+                    }
                     val message = when {
                         tracked.detections.isEmpty() -> "أبحث عن حالة الطاولة..."
                         tracked.identifiedDetections.isEmpty() -> "تم رصد أجسام كروية — أتعرف على هويتها..."
                         !tracked.isSettled -> "أتتبع حركة الكرات — أنتظر استقرار الطاولة"
                         input == null -> "الحالة مستقرة — أحتاج تأكيد الكرة البيضاء وكرات الهدف"
-                        analysis?.bestShot == null -> "تم تحديث حالة الطاولة — لا يوجد مسار قانوني واضح"
-                        else -> "تم تحليل الحالة المستقرة — المسار تقديري ويحتاج معايرة"
+                        analysis?.bestShot == null && liveProjection == null -> "تم تحديث الطاولة — أبحث عن اتجاه التصويب"
+                        liveProjection != null && analysis?.bestShot != null -> "الأخضر تصويبك • الأصفر الهدف • البنفسجي مسار البيضاء • التلقائي محفوظ"
+                        liveProjection != null -> "تم رصد اتجاه تصويبك — المسار التلقائي بانتظار تأكيد الكرات"
+                        analysis?.bestShot == null -> "تم تحديث حالة الطاولة — لا يوجد مسار تلقائي واضح"
+                        else -> "تم تحليل الحالة المستقرة — المسار التلقائي تقديري ويحتاج معايرة"
                     }
                     Handler(Looper.getMainLooper()).post {
-                        overlay?.setFrame(tracked.detections, analysis, message, source.width, source.height)
+                        overlay?.setFrame(tracked.detections, analysis, message, source.width, source.height, liveProjection)
                     }
                 } catch (error: Exception) {
                     Log.e(TAG, "Frame analysis failed", error)
