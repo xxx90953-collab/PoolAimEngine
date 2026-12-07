@@ -1,8 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <application
         android:allowBackup="false"
         android:label="Pool Aim Engine"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <service android:name=".FloatingOverlayService" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:screenOrientation="portrait"
