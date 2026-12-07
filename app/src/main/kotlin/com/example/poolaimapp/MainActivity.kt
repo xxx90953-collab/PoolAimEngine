@@ -1,6 +1,8 @@
 package com.example.poolaimapp
 
 import android.app.Activity
+import android.net.Uri
+import android.provider.Settings
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -66,6 +68,8 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(makeButton("تحليل الكرات والمسارات") { analyzeCurrentImage() },
             LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(makeButton("تشغيل فوق اللعبة") { enableFloatingOverlay() },
+            LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(controls, LinearLayout.LayoutParams(-1, -2))
 
         status = TextView(this).apply {
@@ -89,6 +93,16 @@ class MainActivity : Activity() {
         root.addView(imageFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         restoreSavedImage()
+    }
+
+    private fun enableFloatingOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            status.text = "اسمح للتطبيق بالظهور فوق التطبيقات، ثم ارجع واضغط تشغيل فوق اللعبة."
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        startService(Intent(this, FloatingOverlayService::class.java))
+        status.text = "تم تشغيل النافذة العائمة. يمكنك الرجوع إلى لعبة البلياردو."
     }
 
     private fun makeButton(label: String, action: () -> Unit): Button =
