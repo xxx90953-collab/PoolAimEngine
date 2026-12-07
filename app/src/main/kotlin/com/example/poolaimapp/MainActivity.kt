@@ -1,6 +1,8 @@
 package com.example.poolaimapp
 
 import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.content.Intent
@@ -99,6 +101,15 @@ class MainActivity : Activity() {
     }
 
     private fun enableFloatingOverlay() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            status.text = "اسمح بالإشعارات حتى يظهر إشعار تشغيل التحليل، ثم سيطلب أندرويد إذن التقاط الشاشة."
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+            return
+        }
+        continueFloatingOverlaySetup()
+    }
+
+    private fun continueFloatingOverlaySetup() {
         if (!Settings.canDrawOverlays(this)) {
             status.text = "اسمح للتطبيق بالظهور فوق التطبيقات، ثم ارجع واضغط تشغيل فوق اللعبة."
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
@@ -122,6 +133,18 @@ class MainActivity : Activity() {
             addCategory(Intent.CATEGORY_OPENABLE)
         }
         startActivityForResult(Intent.createChooser(intent, "اختر صورة الطاولة"), REQUEST_IMAGE)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_NOTIFICATIONS) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                status.text = "تم السماح بالإشعارات. أكمل إذن الظهور فوق التطبيقات والتقاط الشاشة."
+            } else {
+                status.text = "لم تسمح بالإشعارات؛ قد لا يظهر إشعار الخدمة. يمكنك المتابعة، لكن يفضّل تفعيلها من إعدادات التطبيق."
+            }
+            continueFloatingOverlaySetup()
+        }
     }
 
     @Deprecated("Using activity result callback for Android compatibility")
@@ -407,5 +430,6 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_IMAGE = 4102
         private const val REQUEST_CAPTURE = 4103
+        private const val REQUEST_NOTIFICATIONS = 4104
     }
 }
