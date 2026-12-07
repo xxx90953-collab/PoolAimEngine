@@ -176,6 +176,7 @@ object BallImageDetector {
         val counts = IntArray(7) // yellow, blue, red, purple, orange, green, maroon
         var whiteCount = 0
         var darkCount = 0
+        var sampleCount = 0
         val sampleRadius = max(2, (radius * 0.62f).toInt())
         val r2 = sampleRadius * sampleRadius
         for (dy in -sampleRadius..sampleRadius) {
@@ -185,6 +186,7 @@ object BallImageDetector {
                 val y = cy + dy
                 if (x !in 0 until width || y !in 0 until height) continue
                 val c = pixels[y * width + x]
+                sampleCount++
                 Color.colorToHSV(c, hsv)
                 val hue = hsv[0]
                 val sat = hsv[1]
@@ -207,8 +209,11 @@ object BallImageDetector {
         }
         val best = counts.indices.maxByOrNull { counts[it] } ?: 0
         val bestCount = counts[best]
-        if (darkCount > bestCount && darkCount > whiteCount) return Color.BLACK
-        if (bestCount == 0) return Color.WHITE
+        val whiteRatio = if (sampleCount == 0) 0f else whiteCount.toFloat() / sampleCount
+        if (whiteRatio >= 0.58f && whiteCount > bestCount * 1.25f) return Color.WHITE
+        val darkRatio = if (sampleCount == 0) 0f else darkCount.toFloat() / sampleCount
+        if (darkRatio >= 0.58f && darkCount > whiteCount && darkCount > bestCount) return Color.BLACK
+        if (bestCount == 0) return if (whiteCount > darkCount) Color.WHITE else Color.BLACK
         return when (best) {
             0 -> Color.rgb(245, 190, 35)       // yellow 1/9
             1 -> Color.rgb(35, 105, 220)       // blue 2/10
