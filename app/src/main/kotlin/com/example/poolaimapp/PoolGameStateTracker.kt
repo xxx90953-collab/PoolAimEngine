@@ -83,7 +83,8 @@ class PoolGameStateTracker(
         }
 
         val anyMoving = tracks.values.any { it.moving }
-        if (anyMoving || movingCount > 0) settledFrames = 0 else settledFrames++
+        val hasUnobservedTracks = tracks.values.any { it.missingFrames > 0 }
+        if (anyMoving || movingCount > 0 || hasUnobservedTracks) settledFrames = 0 else settledFrames++
         val visible = tracks.values
             .filter { it.missingFrames == 0 }
             .map { it.detection }
@@ -92,7 +93,7 @@ class PoolGameStateTracker(
             detections = visible,
             movingBallCount = movingCount,
             settledFrames = settledFrames,
-            isSettled = settledFrames >= requiredSettledFrames
+            isSettled = settledFrames >= requiredSettledFrames && !hasUnobservedTracks
         )
     }
 
