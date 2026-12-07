@@ -10,6 +10,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.util.Log
+import android.widget.Toast
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -22,7 +24,14 @@ class FloatingOverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        showPanel()
+        try {
+            showPanel()
+            Log.i("PoolAimOverlay", "Floating panel attached")
+        } catch (error: Exception) {
+            Log.e("PoolAimOverlay", "Unable to attach floating panel", error)
+            Toast.makeText(this, "تعذر إظهار النافذة: ${error.message ?: error.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            stopSelf()
+        }
     }
 
     private fun showPanel() {
@@ -73,7 +82,7 @@ class FloatingOverlayService : Service() {
             x = 24
             y = 180
         }
-        container.setOnTouchListener(object : View.OnTouchListener {
+        heading.setOnTouchListener(object : View.OnTouchListener {
             private var startX = 0
             private var startY = 0
             private var touchX = 0f
@@ -90,7 +99,11 @@ class FloatingOverlayService : Service() {
                     MotionEvent.ACTION_MOVE -> {
                         params.x = startX + (event.rawX - touchX).toInt()
                         params.y = startY + (event.rawY - touchY).toInt()
-                        windowManager.updateViewLayout(container, params)
+                        try {
+                            windowManager.updateViewLayout(container, params)
+                        } catch (error: Exception) {
+                            Log.e("PoolAimOverlay", "Unable to move floating panel", error)
+                        }
                         return true
                     }
                 }
