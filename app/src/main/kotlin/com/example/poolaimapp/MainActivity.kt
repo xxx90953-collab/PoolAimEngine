@@ -19,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.max
@@ -101,8 +102,14 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
-        startService(Intent(this, FloatingOverlayService::class.java))
-        status.text = "تم تشغيل النافذة العائمة. يمكنك الرجوع إلى لعبة البلياردو."
+        try {
+            startService(Intent(this, FloatingOverlayService::class.java))
+            status.text = "أرسل التطبيق طلب تشغيل النافذة. انتظر لحظة وتحقق من ظهورها."
+            Toast.makeText(this, "جارٍ تشغيل النافذة العائمة...", Toast.LENGTH_SHORT).show()
+        } catch (error: Exception) {
+            status.text = "تعذر تشغيل النافذة: ${error.message ?: error.javaClass.simpleName}"
+            Toast.makeText(this, "فشل تشغيل النافذة العائمة", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun makeButton(label: String, action: () -> Unit): Button =
