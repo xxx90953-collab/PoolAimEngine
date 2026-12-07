@@ -26,6 +26,7 @@ class MainActivity : Activity() {
     private var currentBitmap: Bitmap? = null
     private val manualBalls = mutableListOf<ManualBall>()
     private var manualMode = false
+    private var gameMode = GameMode.EIGHT_BALL
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,6 +43,17 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
         }
         root.addView(title, LinearLayout.LayoutParams(-1, -2))
+
+        val modeControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        modeControls.addView(makeButton("8 Ball") {
+            gameMode = GameMode.EIGHT_BALL
+            status.text = "النمط الحالي: 8 Ball — اختر البيضاء والمصمتة والمخططة والسوداء."
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        modeControls.addView(makeButton("9 Ball") {
+            gameMode = GameMode.NINE_BALL
+            status.text = "النمط الحالي: 9 Ball — اختر البيضاء والكرات من 1 إلى 9."
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(modeControls, LinearLayout.LayoutParams(-1, -2))
 
         val topControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         topControls.addView(makeButton("اختيار صورة") { chooseTableImage() },
@@ -141,18 +153,42 @@ class MainActivity : Activity() {
     }
 
     private fun showBallTypePicker(x: Float, y: Float) {
-        val labels = arrayOf(
-            "البيضاء", "السوداء (8)", "الأصفر", "الأزرق", "الأحمر",
-            "البنفسجي", "البرتقالي", "الأخضر", "العنابي"
-        )
-        val colors = intArrayOf(
-            Color.WHITE, Color.BLACK, Color.rgb(245, 190, 35),
-            Color.rgb(35, 105, 220), Color.rgb(205, 45, 45),
-            Color.rgb(130, 65, 175), Color.rgb(235, 125, 35),
-            Color.rgb(35, 145, 75), Color.rgb(115, 45, 40)
-        )
+        val labels: Array<String>
+        val colors: IntArray
+        if (gameMode == GameMode.EIGHT_BALL) {
+            labels = arrayOf(
+                "البيضاء", "1 — أصفر مصمت", "2 — أزرق مصمت", "3 — أحمر مصمت",
+                "4 — بنفسجي مصمت", "5 — برتقالي مصمت", "6 — أخضر مصمت",
+                "7 — عنابي مصمت", "8 — أسود", "9 — أصفر مخطط",
+                "10 — أزرق مخطط", "11 — أحمر مخطط", "12 — بنفسجي مخطط",
+                "13 — برتقالي مخطط", "14 — أخضر مخطط", "15 — عنابي مخطط"
+            )
+            colors = intArrayOf(
+                Color.WHITE,
+                Color.rgb(245, 190, 35), Color.rgb(35, 105, 220),
+                Color.rgb(205, 45, 45), Color.rgb(130, 65, 175),
+                Color.rgb(235, 125, 35), Color.rgb(35, 145, 75),
+                Color.rgb(115, 45, 40), Color.BLACK,
+                Color.rgb(245, 190, 35), Color.rgb(35, 105, 220),
+                Color.rgb(205, 45, 45), Color.rgb(130, 65, 175),
+                Color.rgb(235, 125, 35), Color.rgb(35, 145, 75),
+                Color.rgb(115, 45, 40)
+            )
+        } else {
+            labels = arrayOf(
+                "البيضاء", "1 — أصفر", "2 — أزرق", "3 — أحمر",
+                "4 — بنفسجي", "5 — برتقالي", "6 — أخضر",
+                "7 — عنابي", "8 — أسود", "9 — أصفر مخطط"
+            )
+            colors = intArrayOf(
+                Color.WHITE, Color.rgb(245, 190, 35), Color.rgb(35, 105, 220),
+                Color.rgb(205, 45, 45), Color.rgb(130, 65, 175),
+                Color.rgb(235, 125, 35), Color.rgb(35, 145, 75),
+                Color.rgb(115, 45, 40), Color.BLACK, Color.rgb(245, 190, 35)
+            )
+        }
         AlertDialog.Builder(this)
-            .setTitle("اختر نوع الكرة")
+            .setTitle(if (gameMode == GameMode.EIGHT_BALL) "اختر الكرة — 8 Ball" else "اختر الكرة — 9 Ball")
             .setItems(labels) { _, which ->
                 val bitmap = currentBitmap ?: return@setItems
                 val radius = min(bitmap.width, bitmap.height) * 0.018f
@@ -163,6 +199,8 @@ class MainActivity : Activity() {
             .setNegativeButton("إلغاء", null)
             .show()
     }
+
+    private enum class GameMode { EIGHT_BALL, NINE_BALL }
 
     private fun updateCount(message: String) {
         status.text = "$message عدد الكرات المحددة: ${manualBalls.size}"
