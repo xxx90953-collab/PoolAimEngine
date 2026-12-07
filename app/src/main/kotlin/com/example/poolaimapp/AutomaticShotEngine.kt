@@ -52,8 +52,8 @@ object AutomaticShotEngine {
         val cue = balls.firstOrNull { it.isCueBall }
             ?: return AutomaticAnalysis(null, emptyList(), "لم يتم تحديد الكرة البيضاء تلقائيًا")
 
-        val candidates = PoolShotPlanner.findDirectShots(
-            geometry, balls, mode, settings.assignedGroup
+        val candidates = PoolShotPlanner.findShots(
+            geometry, balls, mode, settings.assignedGroup, includeBanks = true
         )
         if (candidates.isEmpty()) {
             return AutomaticAnalysis(null, emptyList(), "لم يتم العثور على مسار مباشر قانوني؛ يلزم فحص الضربات المركبة والارتدادات")
@@ -94,8 +94,8 @@ object AutomaticShotEngine {
             // the conservative score rather than treated as certainty.
             val pocketDistance = targetFinal?.position?.distanceTo(candidate.pocket.center)
                 ?: candidate.targetPathDistance
-            val score = candidate.score / (1f + pocketDistance * 8f) +
-                if (pocketedTarget) 1000f else 0f
+            val score = candidate.score / (1f + minOf(pocketDistance, 0.25f) * 2f) +
+                if (pocketedTarget) 0.05f else 0f
             AutomaticShotCandidate(candidate, angle, simulation, score)
         }.sortedByDescending { it.rating }
 
@@ -104,7 +104,7 @@ object AutomaticShotEngine {
             best,
             evaluated.take(5),
             if (best == null) "تعذر تقييم الضربات" else
-                "تم ترتيب أفضل الضربات المباشرة وفق المسار والعوائق والمحاكاة التقريبية"
+                "تم ترتيب المسارات المباشرة ومسارات الارتداد عن حافة واحدة وفق الهندسة والعوائق"
         )
     }
 }
