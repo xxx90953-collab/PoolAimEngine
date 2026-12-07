@@ -41,6 +41,7 @@ class FloatingOverlayService : Service() {
     private var windowManager: WindowManager? = null
     private var processing = false
     private val gameStateTracker = PoolGameStateTracker()
+    private val aimStabilizer = AimDirectionStabilizer()
     private var lastAnalysisAt = 0L
     private var screenWidth = 0
     private var screenHeight = 0
@@ -187,7 +188,9 @@ class FloatingOverlayService : Service() {
                         )
                     }
                     // Read the visible cue/guide direction separately from the automatic planner.
-                    val liveDirection = CueAimLineDetector.detect(source, tracked.detections)
+                    val liveDirection = aimStabilizer.update(
+                        CueAimLineDetector.detect(source, tracked.detections)
+                    )
                     val liveProjection = liveDirection?.let {
                         LiveAimProjectionEngine.project(tracked.detections, it, source.width, source.height)
                     }
@@ -268,6 +271,7 @@ class FloatingOverlayService : Service() {
             try { if (view.isAttachedToWindow) windowManager?.removeView(view) } catch (_: Exception) {}
         }
         gameStateTracker.reset()
+        aimStabilizer.reset()
         workerThread?.quitSafely()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
