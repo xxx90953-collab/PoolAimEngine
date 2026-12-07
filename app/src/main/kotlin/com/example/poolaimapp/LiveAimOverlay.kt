@@ -14,63 +14,112 @@ class LiveAimOverlay(context: Context) : View(context) {
     @Volatile private var balls: List<DetectedBall> = emptyList()
     @Volatile private var analysis: AutomaticAnalysis? = null
     @Volatile private var status = "بانتظار صورة اللعبة"
+    @Volatile private var sourceWidth = 0
+    @Volatile private var sourceHeight = 0
 
-    fun setFrame(detections: List<DetectedBall>, result: AutomaticAnalysis?, message: String) {
+    fun setFrame(
+        detections: List<DetectedBall>,
+        result: AutomaticAnalysis?,
+        message: String,
+        frameWidth: Int = 0,
+        frameHeight: Int = 0
+    ) {
         balls = detections
         analysis = result
         status = message
+        if (frameWidth > 0) sourceWidth = frameWidth
+        if (frameHeight > 0) sourceHeight = frameHeight
         postInvalidate()
+    }
+
+    private fun screenX(x: Float, frameWidth: Int): Float =
+        x * width / frameWidth.toFloat()
+
+    private fun screenY(y: Float, frameHeight: Int): Float =
+        y * height / frameHeight.toFloat()
+
+    private fun drawTrajectory(canvas: Canvas, points: List<TablePoint>, frameWidth: Int, frameHeight: Int) {
+        if (points.size < 2) return
+        val path = Path()
+        points.forEachIndexed { index, point ->
+            val x = point.x * max(frameWidth, frameHeight) * width / frameWidth.toFloat()
+            val y = point.y * max(frameWidth, frameHeight) * height / frameHeight.toFloat()
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        canvas.drawPath(path, paint)
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val maxSide = max(width, height).toFloat()
-        if (maxSide <= 0f) return
+        val frameWidth = sourceWidth.takeIf { it > 0 } ?: width
+        val frameHeight = sourceHeight.takeIf { it > 0 } ?: height
+        if (width <= 0 || height <= 0 || frameWidth <= 0 || frameHeight <= 0) return
 
         val best = analysis?.bestShot
         if (best != null) {
-            val cue = best.shot.cueBall.position
-            val ghost = best.shot.ghostBallCenter
-            val target = best.shot.targetBall.position
-            val pocket = best.shot.pocket.center
+            // Predicted cue-ball travel, including its post-impact movement.
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 4f
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.strokeWidth = 5f
             paint.color = Color.CYAN
-            canvas.drawLine(cue.x * maxSide, cue.y * maxSide, ghost.x * maxSide, ghost.y * maxSide, paint)
-            paint.color = 0xFFFF9800.toInt()
-            val route = best.shot.targetWaypoints
-            if (route.size >= 2) {
-                val path = Path()
-                route.forEachIndexed { index, point ->
-                    val x = point.x * maxSide
-                    val y = point.y * maxSide
-                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                canvas.drawPath(path, paint)
-                if (best.shot.isBankShot && route.size > 2) {
-                    paint.style = Paint.Style.FILL
-                    paint.color = Color.MAGENTA
-                    canvas.drawCircle(route[1].x * maxSide, route[1].y * maxSide, 10f, paint)
-                }
+            val cuePath = best.simulation.paths[best.shot.cueBall.number]
+                ?.map { it.position }.orEmpty()
+            if (cuePath.size >= 2) {
+                drawTrajectory(canvas, cuePath, frameWidth, frameHeight)
             } else {
-                canvas.drawLine(target.x * maxSide, target.y * maxSide, pocket.x * maxSide, pocket.y * maxSide, paint)
+                val cue = best.shot.cueBall.position
+                val ghost = best.shot.ghostBallCenter
+                val scale = max(frameWidth, frameHeight).toFloat()
+                canvas.drawLine(
+                    cue.x * scale * width / frameWidth,
+                    cue.y * scale * height / frameHeight,
+                    ghost.x * scale * width / frameWidth,
+                    ghost.y * scale * height / frameHeight,
+                    paint
+                )
             }
+
+            // Target-ball path to the selected pocket, including bank waypoint.
+            paint.color = 0xFFFF9800.toInt()
+            val targetPath = best.simulation.paths[best.shot.targetBall.number]
+                ?.map { it.position }.orEmpty()
+            if (targetPath.size >= 2) {
+                drawTrajectory(canvas, targetPath, frameWidth, frameHeight)
+            } else {
+                drawTrajectory(canvas, best.shot.targetWaypoints, frameWidth, frameHeight)
+            }
+
+            // Mark the intended contact point and the selected pocket.
+            val ghost = best.shot.ghostBallCenter
+            val scale = max(frameWidth, frameHeight).toFloat()
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 3f
+            paint.color = Color.WHITE
+            canvas.drawCircle(
+                ghost.x * scale * width / frameWidth,
+                ghost.y * scale * height / frameHeight,
+                9f, paint
+            )
+            paint.style = Paint.Style.FILL
+            paint.color = 0xFFFF9800.toInt()
+            val pocket = best.shot.pocket.center
+            canvas.drawCircle(
+                pocket.x * scale * width / frameWidth,
+                pocket.y * scale * height / frameHeight,
+                7f, paint
+            )
         }
 
+        // Ball markers are diagnostic only; the main guidance is the trajectory.
         balls.forEach { ball ->
-            val x = ball.x
-            val y = ball.y
-            val radius = ball.radius
+            val x = screenX(ball.x, frameWidth)
+            val y = screenY(ball.y, frameHeight)
+            val radius = ball.radius * width / frameWidth.toFloat()
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 3.5f
+            paint.strokeWidth = 2.5f
             paint.color = if (ball.group == BallGroup.CUE || ball.colorName == "أبيض") Color.CYAN else Color.YELLOW
-            canvas.drawCircle(x, y, radius * 1.16f, paint)
-            paint.style = Paint.Style.FILL
-            paint.color = Color.WHITE
-            paint.textAlign = Paint.Align.CENTER
-            paint.textSize = max(18f, radius * 0.85f)
-            val label = ball.number?.toString() ?: if (ball.colorName == "أبيض") "W" else "?"
-            canvas.drawText(label, x, y + paint.textSize * 0.35f, paint)
+            canvas.drawCircle(x, y, radius * 1.12f, paint)
         }
 
         paint.style = Paint.Style.FILL
