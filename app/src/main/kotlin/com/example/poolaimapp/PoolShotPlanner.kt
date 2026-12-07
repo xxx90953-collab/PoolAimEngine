@@ -36,7 +36,8 @@ object PoolShotPlanner {
         val cue = balls.firstOrNull { it.isCueBall } ?: return emptyList()
         val objects = balls.filter { it.isTargetBall }
         val results = mutableListOf<PlannedShot>()
-        val obstacles = objects
+        // Anonymous detections are obstacles, but never legal shot targets.
+        val obstacles = balls.filterNot { it.isCueBall }
 
         for (target in objects) {
             if (!PoolRules.legalFirstContact(mode, balls, target, assignedGroup)) continue
