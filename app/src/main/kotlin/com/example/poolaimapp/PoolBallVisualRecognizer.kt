@@ -68,15 +68,15 @@ object PoolBallVisualRecognizer {
         val colorName = colorName(ball.color)
         val stripeRatio = estimateWhiteStripeRatio(source, ball)
         val inferredGroup = when {
+            colorName == "أبيض" -> BallGroup.CUE
             readNumber != null -> PoolBall.groupFor(readNumber, mode)
-            ball.color == Color.WHITE -> BallGroup.CUE
             colorName == "أسود" -> BallGroup.EIGHT
             stripeRatio >= 0.22f -> BallGroup.STRIPE
             else -> BallGroup.SOLID
         }
         val confidence = when {
+            colorName == "أبيض" -> 0.82f
             readNumber != null -> 0.88f
-            ball.color == Color.WHITE -> 0.82f
             colorName == "أسود" -> 0.72f
             stripeRatio >= 0.22f -> 0.48f
             else -> 0.42f
