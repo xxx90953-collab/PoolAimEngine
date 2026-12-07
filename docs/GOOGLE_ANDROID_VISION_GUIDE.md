@@ -1,63 +1,84 @@
-# Google Android Vision implementation guide for PoolAimEngine
+# Google Android Vision Guide — PoolAimEngine
 
-Research date: 2026-12-07
+Research verified against official Google documentation on 2026-12-07.
 
-## Official Google guidance reviewed
+## Decision
 
-1. ML Kit custom object detection on Android:
-   https://developers.google.com/ml-kit/vision/object-detection/custom-models/android
-   - A bundled custom model is loaded from app/src/main/assets using LocalModel.
-   - Custom detector uses STREAM_MODE for low-latency tracking, but early frames can have incomplete boxes/labels.
-   - ML Kit's documented multi-object mode detects/tracks up to five objects. This is not sufficient as the only detector for a 16-ball pool table.
-   - ML Kit custom object detector combines its object detector with a custom image classifier; verify the model type and compatibility before integration.
+Use a custom object-detection model executed with LiteRT on Android. Do not use the standard ML Kit object detector as the primary 8-ball detector.
 
-2. Google LiteRT Model Maker object detection:
-   https://developers.google.com/edge/litert/libraries/modify/object_detection
-   - Train with labelled bounding boxes and distinct train/validation/test splits.
-   - EfficientDet-Lite models are mobile-oriented.
-   - The tutorial reports Lite0 quantized size 4.4 MB and 37 ms on Pixel 4 CPU; these numbers are not a performance promise for other phones.
-   - Export a .tflite model and evaluate the exported model separately.
-   - Quantization can reduce model size substantially but may reduce accuracy.
-   - The tutorial notes TFLite global NMS differs from Keras per-class NMS and can reduce accuracy; inspect dense/overlapping ball layouts carefully.
-   - The example model output is capped at 25 detections, enough in principle for a table with up to 16 balls plus false positives, but this must be verified for the selected architecture/export.
+## Official Google documentation
 
-3. Google LiteRT Android:
-   https://developers.google.com/edge/litert/android
-   - LiteRT supports Android inference; choose the runtime API based on model compatibility and device acceleration support.
+- ML Kit custom object detection: https://developers.google.com/ml-kit/vision/object-detection/custom-models/android
+- ML Kit object detection: https://developers.google.com/ml-kit/vision/object-detection/android
+- LiteRT object detection Model Maker: https://developers.google.com/edge/litert/libraries/modify/object_detection
+- LiteRT Android runtime: https://developers.google.com/edge/litert/android
+- Google Android object detection codelab: https://developers.google.com/codelabs/tflite-object-detection-android
 
-4. OpenCV Hough circle tutorial:
-   https://docs.opencv.org/4.x/d4/d70/tutorial_hough_circle.html
-   - Hough circles are a geometric candidate generator based on edges/gradients, not semantic recognition. It must not be the sole ball classifier because UI circles and pockets can also look circular.
+## Important limits verified from Google
 
-## Implementation decisions for this project
+1. ML Kit object detection returns at most five objects per image, including when multiple-object detection is enabled. This is not enough for a 16-ball pool table.
+2. ML Kit STREAM_MODE can return incomplete boxes/labels on early frames and may need many frames before initial detections stabilize. This explains why a stream detector must not erase its state after one incomplete frame, but does not solve the five-object limit.
+3. Google documents LiteRT as an Android runtime for custom models. Model Maker demonstrates transfer learning with labelled bounding boxes and export to a mobile model.
+4. Google sample latency/model-size measurements are tied to their sample model and test hardware; they are not performance guarantees for this project's TECNO device.
 
-- Do NOT use the standard ML Kit object detector as the only 16-ball detector: its documented multi-object API limit is five objects.
-- Do NOT use generic ML Kit categories to identify pool-ball numbers.
-- Use a custom object-detection model trained on screenshots from the exact mobile game, with classes at minimum: cue_ball, eight_ball, solid_ball, striped_ball. Optionally add pocket and rail/table landmarks as separate classes if the dataset supports them.
-- Exact ball number must be a second-stage per-ball classifier/OCR and must remain unknown when confidence is insufficient. Never infer number from hue alone.
-- Keep every plausible unknown ball as a collision obstacle; only confidently identified/legal balls can be selected as shot targets.
-- Calibrate table bounds and pocket centers from image features/landmarks, then transform all centers to normalized table coordinates before physics.
-- Apply confidence filtering, radius/shape plausibility, non-maximum suppression, and temporal association. Evaluate false positives in HUD areas and missed balls in clustered racks.
-- Run the trained/exported model on a labelled test set of game screenshots before adding it to the APK. Report precision, recall, mAP/center error, and per-frame latency.
-- Validate the .tflite model on the target TECNO Android device; Pixel benchmark figures in Google's tutorial are not transferable.
+## Proposed detector
 
-## Required dataset protocol
+Train a game-specific detector with at least these classes:
+- cue_ball
+- eight_ball
+- solid_ball
+- striped_ball
 
-Create labelled screenshots from the actual game across:
-- different table themes and cloth colors;
-- full rack, scattered balls, overlapping/touching balls;
-- cue ball near rails and pockets;
-- HUD elements, buttons, power meter and chat/emoji controls;
-- different screen resolutions and aspect ratios.
+Optional landmarks:
+- pocket
+- rail/table corner or rail marker
 
-Split by game session/screenshot sequence, not random adjacent frames, to avoid leakage. Keep a held-out test set never used during training or threshold tuning.
+Do not train exact numbers as the main detector classes unless the dataset contains enough clear examples of every number. Read ball numbers in a separate crop classifier/OCR stage. If the number is unclear, keep it unknown. Never infer a number from color.
 
-## Acceptance gates before integration
+## Runtime pipeline
 
-1. The detector returns all visible balls in representative full-table screenshots; no five-object API cap.
-2. False-positive detections in HUD/outside-table areas are measured and kept low.
-3. Unknown-number balls remain obstacles but are never assigned invented numbers.
-4. Table/pocket calibration passes geometric sanity checks; reject a frame rather than silently using guessed full-screen bounds.
-5. Exported TFLite output and NMS are tested on dense racks.
-6. Overlay coordinate mapping is verified against the original captured frame.
-7. Shot paths are drawn only when ball and table state confidence pass thresholds.
+1. Capture one latest MediaProjection frame; do not queue stale frames.
+2. Crop/rectify the actual game table only after a reliable table-region estimate.
+3. Resize and normalize exactly as required by the trained model.
+4. Run LiteRT inference.
+5. Decode the model's actual output tensors; apply class-aware or class-agnostic NMS according to the exported model's training/export configuration.
+6. Filter impossible boxes by radius, aspect ratio, table region and confidence.
+7. Associate detections across frames using predicted position, radius and appearance; preserve tracks through short occlusions.
+8. Keep unknown balls as collision obstacles. Only identified, legal balls can be shot targets.
+9. Run shot planning only when table geometry and ball state pass confidence/stability gates.
+10. Transform normalized table coordinates back into captured-frame pixels and then into overlay coordinates.
+
+## Dataset requirements
+
+A model checkpoint must not be integrated until there is a labelled dataset from the actual mobile game. Include:
+- full racks and touching/overlapping balls;
+- scattered table states;
+- cue ball near cushions and pockets;
+- different table themes/cloth colors;
+- different resolutions and aspect ratios;
+- HUD, buttons, power meter and decorative circles as hard negatives.
+
+Split train/validation/test by separate game sessions, not neighboring frames from the same recording. Keep the test split untouched until final evaluation.
+
+## Current repository status
+
+- The app currently has ML Kit Text Recognition, not a trained ball detector.
+- The current `BallImageDetector` is a generic geometric candidate detector and is not a semantic game-ball model.
+- There is no verified game-specific `.tflite` detector artifact in the app assets yet.
+- Therefore no LiteRT inference dependency should be presented as a completed detector until the model artifact, input/output tensor contract, postprocessing and tests are available.
+
+## Acceptance criteria before shipping
+
+- Detect all visible balls in held-out game screenshots, including dense racks.
+- Measure precision, recall and center error in units of ball radii.
+- Report false positives in HUD and outside-table areas.
+- Confirm that a frame with ambiguous cue-ball identity is rejected rather than guessed.
+- Confirm all unknown balls remain collision obstacles without fabricated numbers.
+- Validate exported model outputs and NMS on real game screenshots.
+- Measure latency and memory on the target TECNO Android device.
+- Validate the capture-to-overlay coordinate transform with known test points.
+- Do not draw a recommended path when the perception state is uncertain.
+
+## Why no model was added in this commit
+
+A model architecture or runtime dependency without game-specific weights cannot detect this game's balls. The next blocking input is a labelled set of actual game screenshots (or permission to use an existing dataset with a verified license and compatible labels), followed by training/export and device validation.
