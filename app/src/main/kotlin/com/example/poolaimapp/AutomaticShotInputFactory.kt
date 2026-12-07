@@ -54,7 +54,23 @@ object AutomaticShotInputFactory {
         val objects = unique.filter { it.first.isTargetBall }
         if (objects.isEmpty()) return null
 
-        val allBalls = listOf(cue.first) + objects.map { it.first }
+        // Unknown balls are kept as collision-only obstacles (number = -1).
+        // They can block a route but are never offered as legal shot targets.
+        val anonymous = detections.filter { detection ->
+            detection.number == null &&
+                detection.group != BallGroup.CUE &&
+                detection.colorName != "أبيض"
+        }.map { detection ->
+            val scale = max(imageWidth, imageHeight).toFloat()
+            PoolBall(
+                number = -1,
+                position = TablePoint(detection.x / scale, detection.y / scale),
+                radius = detection.radius / scale,
+                group = BallGroup.NONE
+            )
+        }
+
+        val allBalls = listOf(cue.first) + objects.map { it.first } + anonymous
         val radius = allBalls.map { it.radius }.sorted().let { it[it.size / 2] }
         val scale = max(imageWidth, imageHeight).toFloat()
         val imageRight = imageWidth / scale
