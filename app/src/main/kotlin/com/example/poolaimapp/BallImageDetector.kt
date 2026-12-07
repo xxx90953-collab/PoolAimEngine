@@ -7,7 +7,16 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-data class DetectedBall(val x: Float, val y: Float, val radius: Float, val color: Int)
+data class DetectedBall(
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    val color: Int,
+    val number: Int? = null,
+    val group: BallGroup = BallGroup.NONE,
+    val colorName: String = "غير معروف",
+    val confidence: Float = 0f
+)
 
 object BallImageDetector {
     /**
