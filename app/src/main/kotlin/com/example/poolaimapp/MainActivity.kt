@@ -245,9 +245,10 @@ class MainActivity : Activity() {
             return floatArrayOf(scale, left, top)
         }
 
-        private fun screenPoint(point: TablePoint, scale: Float, left: Float, top: Float): Pair<Float, Float> =
+        private fun screenPoint(point: TablePoint, scale: Float, left: Float, top: Float): Pair<Float, Float> {
             val unit = max(imageWidth, imageHeight).toFloat()
-            Pair(left + point.x * unit * scale, top + point.y * unit * scale)
+            return Pair(left + point.x * unit * scale, top + point.y * unit * scale)
+        }
 
         private fun drawSimulationPath(
             canvas: Canvas,
