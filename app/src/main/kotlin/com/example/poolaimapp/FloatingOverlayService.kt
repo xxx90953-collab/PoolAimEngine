@@ -165,7 +165,7 @@ class FloatingOverlayService : Service() {
                     "أحتفظ مؤقتًا بآخر مواقع الكرات..."
                 }
                 Handler(Looper.getMainLooper()).post {
-                    overlay?.setFrame(tracked.detections, null, message)
+                    overlay?.setFrame(tracked.detections, null, message, source.width, source.height)
                 }
                 processing = false
                 return
@@ -195,11 +195,11 @@ class FloatingOverlayService : Service() {
                         else -> "تم تحليل الحالة المستقرة — المسار تقديري ويحتاج معايرة"
                     }
                     Handler(Looper.getMainLooper()).post {
-                        overlay?.setFrame(tracked.detections, analysis, message)
+                        overlay?.setFrame(tracked.detections, analysis, message, source.width, source.height)
                     }
                 } catch (error: Exception) {
                     Log.e(TAG, "Frame analysis failed", error)
-                    Handler(Looper.getMainLooper()).post { overlay?.setFrame(recognized, null, "تعذر حساب المسار لهذه اللقطة") }
+                    Handler(Looper.getMainLooper()).post { overlay?.setFrame(recognized, null, "تعذر حساب المسار لهذه اللقطة", source.width, source.height) }
                 } finally {
                     source.recycle()
                     processing = false
