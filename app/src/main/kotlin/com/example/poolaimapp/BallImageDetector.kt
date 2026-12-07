@@ -59,6 +59,15 @@ object BallImageDetector {
             radius = max(radius + 1, (radius * 1.18f).toInt())
         }
 
+        // 8 Ball Pool keeps the table in the central play area. Ignore the
+        // top/bottom HUD and side controls before looking for circular balls.
+        // The bounds are proportional to the captured display and do not use
+        // the cloth hue, so different table themes remain supported.
+        val roiLeft = (w * 0.035f).toInt()
+        val roiRight = (w * 0.965f).toInt()
+        val roiTop = (h * 0.16f).toInt()
+        val roiBottom = (h * 0.84f).toInt()
+
         val angles = 32
         val candidates = ArrayList<ScoredBall>()
         for (r in radii) {
@@ -80,8 +89,12 @@ object BallImageDetector {
                 outerBoundaryOffsets.add(Pair((dx * r * 1.16).toInt(), (dy * r * 1.16).toInt()))
             }
 
-            for (cy in r + 3 until h - r - 3 step step) {
-                for (cx in r + 3 until w - r - 3 step step) {
+            val scanTop = max(r + 3, roiTop + r)
+            val scanBottom = min(h - r - 3, roiBottom - r)
+            val scanLeft = max(r + 3, roiLeft + r)
+            val scanRight = min(w - r - 3, roiRight - r)
+            for (cy in scanTop until scanBottom step step) {
+                for (cx in scanLeft until scanRight step step) {
                     var interiorBall = 0
                     for ((dx, dy) in innerOffsets) {
                         if (ballLike[(cy + dy) * w + cx + dx]) interiorBall++
@@ -122,6 +135,8 @@ object BallImageDetector {
         }
 
         // Keep the strongest circle and suppress nearby duplicate detections.
+        // This prevents round HUD buttons outside the play area from entering
+        // the pool-ball list.
         val accepted = ArrayList<ScoredBall>()
         for (candidate in candidates.sortedByDescending { it.score }) {
             val overlaps = accepted.any { kept ->
