@@ -82,13 +82,16 @@ object CueAimLineDetector {
             val angle = (2.0 * PI * i / angles).toFloat()
             val dx = cos(angle)
             val dy = sin(angle)
-            val maxDistance = min(
-                radius * 18f,
-                min(
-                    if (dx > 0f) (bitmap.width - cue.x) / dx else if (dx < 0f) (0f - cue.x) / dx else Float.MAX_VALUE,
-                    if (dy > 0f) (bitmap.height - cue.y) / dy else if (dy < 0f) (0f - cue.y) / dy else Float.MAX_VALUE
-                )
-            ).coerceAtLeast(radius * 2f)
+            val boundaryDistance = min(
+                if (dx > 0f) (bitmap.width - 1f - cue.x) / dx
+                else if (dx < 0f) (1f - cue.x) / dx else Float.MAX_VALUE,
+                if (dy > 0f) (bitmap.height - 1f - cue.y) / dy
+                else if (dy < 0f) (1f - cue.y) / dy else Float.MAX_VALUE
+            )
+            val maxDistance = min(radius * 18f, boundaryDistance)
+            // Do not extend rays artificially beyond the bitmap edge: clamping
+            // would repeat edge pixels and create false high-contrast evidence.
+            if (maxDistance < radius * 3.5f) continue
 
             var contrastSum = 0f
             var valid = 0
