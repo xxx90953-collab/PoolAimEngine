@@ -1,126 +1,261 @@
 package com.example.poolaimapp
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
-import android.graphics.Color
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
-import android.graphics.Typeface
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
-import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
-import android.view.WindowManager
+import android.os.SystemClock
 import android.util.Log
+import android.view.Gravity
+import android.view.WindowManager
 import android.widget.Toast
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
+import java.nio.ByteBuffer
+import kotlin.math.max
 
+/**
+ * Live screen capture + automatic ball recognition + always-on-top guidance.
+ * Android requires a fresh user-approved MediaProjection token for each session.
+ */
 class FloatingOverlayService : Service() {
-    private lateinit var windowManager: WindowManager
-    private var panel: View? = null
-    private lateinit var params: WindowManager.LayoutParams
+    private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var workerThread: HandlerThread? = null
+    private var worker: Handler? = null
+    private var overlay: LiveAimOverlay? = null
+    private var windowManager: WindowManager? = null
+    private var processing = false
+    private var lastAnalysisAt = 0L
+    private var screenWidth = 0
+    private var screenHeight = 0
+    private var screenDensity = 0
 
     override fun onCreate() {
         super.onCreate()
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        try {
-            showPanel()
-            Log.i("PoolAimOverlay", "Floating panel attached")
-        } catch (error: Exception) {
-            Log.e("PoolAimOverlay", "Unable to attach floating panel", error)
-            Toast.makeText(this, "تعذر إظهار النافذة: ${error.message ?: error.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+        createNotificationChannel()
+        workerThread = HandlerThread("PoolAimCapture").also { it.start() }
+        worker = Handler(workerThread!!.looper)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
+        val permissionData = if (Build.VERSION.SDK_INT >= 33) {
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA)
+        }
+        if (resultCode == 0 || permissionData == null) {
             stopSelf()
+            return START_NOT_STICKY
+        }
+
+        try {
+            val notification = Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle("Pool Aim Engine")
+                .setContentText("تحليل شاشة اللعبة والمسارات يعمل")
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setOngoing(true)
+                .build()
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            startCapture(resultCode, permissionData)
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to start live capture", error)
+            Toast.makeText(this, "تعذر بدء تحليل الشاشة: ${error.message}", Toast.LENGTH_LONG).show()
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startCapture(resultCode: Int, data: Intent) {
+        val metrics = resources.displayMetrics
+        screenWidth = metrics.widthPixels
+        screenHeight = metrics.heightPixels
+        screenDensity = metrics.densityDpi
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        attachOverlay()
+
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        projection = manager.getMediaProjection(resultCode, data)
+            ?: throw IllegalStateException("لم يمنح أندرويد إذن التقاط الشاشة")
+        projection?.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                Log.i(TAG, "MediaProjection stopped by system/user")
+                stopSelf()
+            }
+        }, worker)
+
+        imageReader = ImageReader.newInstance(screenWidth, screenHeight, PixelFormat.RGBA_8888, 2)
+        imageReader?.setOnImageAvailableListener({ reader ->
+            val now = SystemClock.elapsedRealtime()
+            if (processing || now - lastAnalysisAt < ANALYSIS_INTERVAL_MS) {
+                reader.acquireLatestImage()?.close()
+            } else {
+                val image = reader.acquireLatestImage()
+                if (image != null) {
+                    processing = true
+                    lastAnalysisAt = now
+                    worker?.post { processFrame(image) }
+                }
+            }
+        }, worker)
+
+        virtualDisplay = projection?.createVirtualDisplay(
+            "PoolAimLiveCapture",
+            screenWidth,
+            screenHeight,
+            screenDensity,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader?.surface,
+            null,
+            worker
+        ) ?: throw IllegalStateException("تعذر إنشاء بث الشاشة")
+        Toast.makeText(this, "بدأ تحليل اللعبة مباشرة", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun attachOverlay() {
+        val wm = windowManager ?: return
+        val view = LiveAimOverlay(this)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMIT,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        wm.addView(view, params)
+        overlay = view
+    }
+
+    private fun processFrame(image: Image) {
+        var bitmap: Bitmap? = null
+        try {
+            bitmap = imageToBitmap(image)
+            val source = bitmap ?: return
+            val candidates = BallImageDetector.detect(source)
+                .sortedByDescending { it.radius }
+                .take(MAX_BALL_CANDIDATES)
+            if (candidates.isEmpty()) {
+                runOnUiThread { overlay?.setFrame(emptyList(), null, "أبحث عن الكرات...") }
+                processing = false
+                return
+            }
+            PoolBallVisualRecognizer.recognizeAsync(source, candidates, PoolGameMode.EIGHT_BALL) { recognized ->
+                try {
+                    val input = AutomaticShotInputFactory.create(
+                        recognized, source.width, source.height, PoolGameMode.EIGHT_BALL
+                    )
+                    val analysis = input?.let {
+                        AutomaticShotEngine.analyze(
+                            it.geometry,
+                            it.balls,
+                            PoolGameMode.EIGHT_BALL,
+                            AutomaticShotSettings(estimatedCueSpeed = 0.55f)
+                        )
+                    }
+                    val message = when {
+                        input == null -> "تم رصد ${recognized.size} جسمًا — أتحقق من الكرة البيضاء والأرقام"
+                        analysis?.bestShot == null -> "تم التعرف على الكرات — لا يوجد مسار مؤكد الآن"
+                        else -> "تم تحديث المسار تلقائيًا — التقدير يحتاج معايرة"
+                    }
+                    runOnUiThread { overlay?.setFrame(recognized, analysis, message) }
+                } catch (error: Exception) {
+                    Log.e(TAG, "Frame analysis failed", error)
+                    runOnUiThread { overlay?.setFrame(recognized, null, "تعذر حساب المسار لهذه اللقطة") }
+                } finally {
+                    source.recycle()
+                    processing = false
+                }
+            }
+            bitmap = null // callback owns and recycles this bitmap
+        } catch (error: Exception) {
+            Log.e(TAG, "Screen frame processing failed", error)
+            processing = false
+        } finally {
+            image.close()
+            bitmap?.recycle()
         }
     }
 
-    private fun showPanel() {
-        if (panel != null) return
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(14, 10, 14, 10)
-            setBackgroundColor(0xEE14212B.toInt())
-        }
-        val heading = TextView(this).apply {
-            text = "POOL AIM ENGINE"
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        }
-        val message = TextView(this).apply {
-            text = "النافذة العائمة تعمل فوق اللعبة"
-            setTextColor(0xFFB8E8FF.toInt())
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 8)
-        }
-        val open = Button(this).apply {
-            text = "فتح شاشة التحليل"
-            setOnClickListener {
-                val launch = packageManager.getLaunchIntentForPackage(packageName)
-                launch?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                if (launch != null) startActivity(launch)
+    private fun imageToBitmap(image: Image): Bitmap {
+        val plane = image.planes[0]
+        val buffer: ByteBuffer = plane.buffer
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        val paddedWidth = rowStride / pixelStride
+        val bytes = ByteArray(buffer.remaining())
+        buffer.get(bytes)
+        val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(paddedWidth * image.height)
+        var offset = 0
+        for (y in 0 until image.height) {
+            for (x in 0 until paddedWidth) {
+                val r = bytes[offset].toInt() and 0xFF
+                val g = bytes[offset + 1].toInt() and 0xFF
+                val b = bytes[offset + 2].toInt() and 0xFF
+                val a = bytes[offset + 3].toInt() and 0xFF
+                pixels[y * paddedWidth + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                offset += pixelStride
             }
+            offset = (y + 1) * rowStride
         }
-        val close = Button(this).apply {
-            text = "إغلاق النافذة"
-            setOnClickListener { stopSelf() }
+        padded.setPixels(pixels, 0, paddedWidth, 0, 0, paddedWidth, image.height)
+        val result = Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
+        padded.recycle()
+        return result
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(
+                CHANNEL_ID, "Pool Aim live analysis", NotificationManager.IMPORTANCE_LOW
+            )
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
         }
-        container.addView(heading)
-        container.addView(message)
-        container.addView(open)
-        container.addView(close)
-        params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 24
-            y = 180
-        }
-        heading.setOnTouchListener(object : View.OnTouchListener {
-            private var startX = 0
-            private var startY = 0
-            private var touchX = 0f
-            private var touchY = 0f
-            override fun onTouch(view: View, event: MotionEvent): Boolean {
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        startX = params.x
-                        startY = params.y
-                        touchX = event.rawX
-                        touchY = event.rawY
-                        return true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        params.x = startX + (event.rawX - touchX).toInt()
-                        params.y = startY + (event.rawY - touchY).toInt()
-                        try {
-                            windowManager.updateViewLayout(container, params)
-                        } catch (error: Exception) {
-                            Log.e("PoolAimOverlay", "Unable to move floating panel", error)
-                        }
-                        return true
-                    }
-                }
-                return false
-            }
-        })
-        panel = container
-        windowManager.addView(container, params)
     }
 
     override fun onDestroy() {
-        panel?.let {
-            if (it.isAttachedToWindow) windowManager.removeView(it)
+        try { virtualDisplay?.release() } catch (_: Exception) {}
+        try { imageReader?.close() } catch (_: Exception) {}
+        try { projection?.stop() } catch (_: Exception) {}
+        overlay?.let { view ->
+            try { if (view.isAttachedToWindow) windowManager?.removeView(view) } catch (_: Exception) {}
         }
-        panel = null
+        workerThread?.quitSafely()
+        stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val EXTRA_RESULT_CODE = "poolaim.capture.resultCode"
+        const val EXTRA_RESULT_DATA = "poolaim.capture.data"
+        private const val TAG = "PoolAimLive"
+        private const val CHANNEL_ID = "pool_aim_live_capture"
+        private const val NOTIFICATION_ID = 8201
+        private const val ANALYSIS_INTERVAL_MS = 1800L
+        private const val MAX_BALL_CANDIDATES = 18
+    }
 }
