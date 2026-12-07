@@ -11,6 +11,8 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -102,14 +104,9 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
-        try {
-            startService(Intent(this, FloatingOverlayService::class.java))
-            status.text = "أرسل التطبيق طلب تشغيل النافذة. انتظر لحظة وتحقق من ظهورها."
-            Toast.makeText(this, "جارٍ تشغيل النافذة العائمة...", Toast.LENGTH_SHORT).show()
-        } catch (error: Exception) {
-            status.text = "تعذر تشغيل النافذة: ${error.message ?: error.javaClass.simpleName}"
-            Toast.makeText(this, "فشل تشغيل النافذة العائمة", Toast.LENGTH_LONG).show()
-        }
+        status.text = "سيطلب أندرويد إذن التقاط الشاشة حتى يتم تحليل اللعبة مباشرة."
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE)
     }
 
     private fun makeButton(label: String, action: () -> Unit): Button =
@@ -130,6 +127,25 @@ class MainActivity : Activity() {
     @Deprecated("Using activity result callback for Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CAPTURE) {
+            if (resultCode != RESULT_OK || data == null) {
+                status.text = "لم يتم منح إذن التقاط الشاشة؛ لم يبدأ التحليل المباشر."
+                return
+            }
+            try {
+                val captureIntent = Intent(this, FloatingOverlayService::class.java).apply {
+                    putExtra(FloatingOverlayService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(FloatingOverlayService.EXTRA_RESULT_DATA, data)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(captureIntent)
+                else startService(captureIntent)
+                status.text = "بدأ تشغيل التحليل المباشر. انتقل الآن إلى لعبة 8 Ball Pool."
+                Toast.makeText(this, "التحليل المباشر قيد التشغيل", Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                status.text = "تعذر تشغيل التحليل المباشر: ${error.message ?: error.javaClass.simpleName}"
+            }
+            return
+        }
         if (requestCode != REQUEST_IMAGE || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try {
@@ -390,5 +406,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_IMAGE = 4102
+        private const val REQUEST_CAPTURE = 4103
     }
 }
