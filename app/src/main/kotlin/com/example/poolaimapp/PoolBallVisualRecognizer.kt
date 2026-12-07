@@ -19,6 +19,14 @@ import kotlin.math.min
  * invent the number because each base color belongs to two balls in 8-ball.
  */
 object PoolBallVisualRecognizer {
+    internal fun parseBallNumber(text: String, mode: PoolGameMode): Int? {
+        val range = if (mode == PoolGameMode.EIGHT_BALL) 1..15 else 1..9
+        return Regex("(?<![0-9])(1[0-5]|[1-9])(?![0-9])")
+            .findAll(text)
+            .mapNotNull { it.groupValues[1].toIntOrNull() }
+            .firstOrNull { it in range }
+    }
+
     fun recognizeAsync(
         source: Bitmap,
         detections: List<DetectedBall>,
@@ -26,11 +34,21 @@ object PoolBallVisualRecognizer {
         onComplete: (List<DetectedBall>) -> Unit
     ) {
         Thread {
-            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             val results = try {
-                detections.map { ball -> identifyOne(source, ball, mode, recognizer) }
-            } finally {
-                recognizer.close()
+                val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                try {
+                    detections.mapNotNull { ball ->
+                        try {
+                            identifyOne(source, ball, mode, textRecognizer)
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                } finally {
+                    textRecognizer.close()
+                }
+            } catch (_: Exception) {
+                emptyList()
             }
             onComplete(results)
         }.start()
@@ -54,10 +72,7 @@ object PoolBallVisualRecognizer {
                 2500,
                 TimeUnit.MILLISECONDS
             ).text
-            Regex("(?<![0-9])([1-9])(?![0-9])")
-                .findAll(text)
-                .mapNotNull { it.groupValues[1].toIntOrNull() }
-                .firstOrNull { it in if (mode == PoolGameMode.EIGHT_BALL) 1..15 else 1..9 }
+            parseBallNumber(text, mode)
         } catch (_: Exception) {
             null
         } finally {
