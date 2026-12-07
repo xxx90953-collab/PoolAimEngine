@@ -85,8 +85,12 @@ class PoolGameStateTracker(
         val anyMoving = tracks.values.any { it.moving }
         val hasUnobservedTracks = tracks.values.any { it.missingFrames > 0 }
         if (anyMoving || movingCount > 0 || hasUnobservedTracks) settledFrames = 0 else settledFrames++
+
+        // Keep the last known position visible during the configured short
+        // detector dropout window. Previously this filtered to missingFrames == 0,
+        // making every one-frame recognition miss erase the overlay immediately.
         val visible = tracks.values
-            .filter { it.missingFrames == 0 }
+            .filter { it.missingFrames <= maxMissingFrames }
             .map { it.detection }
 
         return TrackedTableFrame(
