@@ -89,13 +89,9 @@ object AutomaticShotEngine {
                 geometry.pocketFor(it.position) != null
             } ?: false
 
-            // Rank legal, shorter paths higher; reward target finishing near
-            // the intended pocket. Simulation limitations are reflected in
-            // the conservative score rather than treated as certainty.
-            val pocketDistance = targetFinal?.position?.distanceTo(candidate.pocket.center)
-                ?: candidate.targetPathDistance
-            val score = candidate.score / (1f + minOf(pocketDistance, 0.25f) * 2f) +
-                if (pocketedTarget) 0.05f else 0f
+            // Multi-factor shot quality: actual simulated pot, cut angle,
+            // bank complexity and cue-ball scratch/near-pocket risk.
+            val score = ShotQualityEvaluator.score(candidate, simulation, geometry)
             AutomaticShotCandidate(candidate, angle, simulation, score)
         }.sortedByDescending { it.rating }
 
