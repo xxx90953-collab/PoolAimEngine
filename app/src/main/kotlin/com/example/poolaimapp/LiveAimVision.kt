@@ -12,6 +12,49 @@ import kotlin.math.sin
 /** Direction inferred from the visible guide/stick line in a captured game frame. */
 data class AimDirection(val angleRadians: Float, val confidence: Float)
 
+/**
+ * Circular temporal filter for frame-to-frame aim estimates. It suppresses
+ * one-frame texture noise while allowing deliberate, high-confidence turns.
+ */
+class AimDirectionStabilizer(private val smoothing: Float = 0.62f) {
+    private var previous: AimDirection? = null
+
+    init { require(smoothing in 0f..1f) }
+
+    @Synchronized
+    fun update(current: AimDirection?): AimDirection? {
+        if (current == null) return previous?.takeIf { it.confidence >= 0.42f }
+        val old = previous
+        if (old == null || current.confidence >= 0.82f) {
+            previous = current
+            return current
+        }
+        val delta = wrappedAngle(current.angleRadians - old.angleRadians)
+        // Reject abrupt low-confidence changes; they usually come from table texture.
+        if (kotlin.math.abs(delta) > 1.35f && current.confidence < 0.70f) {
+            val decayed = old.copy(confidence = old.confidence * 0.88f)
+            previous = decayed
+            return decayed.takeIf { it.confidence >= 0.42f }
+        }
+        val alpha = (smoothing * current.confidence.coerceIn(0.2f, 1f)).coerceIn(0.12f, 0.82f)
+        val angle = old.angleRadians + delta * alpha
+        val confidence = (old.confidence * (1f - alpha) + current.confidence * alpha)
+            .coerceIn(0f, 1f)
+        return AimDirection(angle, confidence).also { previous = it }
+    }
+
+    @Synchronized
+    fun reset() { previous = null }
+
+    private fun wrappedAngle(value: Float): Float {
+        val full = (2.0 * PI).toFloat()
+        var result = value % full
+        if (result > PI) result -= full
+        if (result < -PI) result += full
+        return result
+    }
+}
+
 /** Current user-aim projection. Coordinates are normalized by max(imageWidth,imageHeight). */
 data class LiveAimProjection(
     val aimLine: List<TablePoint>,
