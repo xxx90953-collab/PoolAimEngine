@@ -6,7 +6,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -36,10 +38,9 @@ class MainActivity : Activity() {
             setPadding(12, 12, 12, 12)
             setBackgroundColor(0xFF12181F.toInt())
         }
-
         val title = TextView(this).apply {
-            text = "POOL AIM ENGINE — التحليل التلقائي"
-            textSize = 19f
+            text = "POOL AIM ENGINE — التحليل والمسارات التلقائية"
+            textSize = 18f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
         }
@@ -48,12 +49,14 @@ class MainActivity : Activity() {
         val modeControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         modeControls.addView(makeButton("8 Ball") {
             gameMode = PoolGameMode.EIGHT_BALL
-            status.text = "تم اختيار نمط 8 Ball."
+            detectionOverlay.setAnalysis(null)
+            status.text = "تم اختيار نمط 8 Ball. أعد التحليل لحساب المسارات."
             detectionOverlay.setModeLabel("8 Ball")
         }, LinearLayout.LayoutParams(0, -2, 1f))
         modeControls.addView(makeButton("9 Ball") {
             gameMode = PoolGameMode.NINE_BALL
-            status.text = "تم اختيار نمط 9 Ball."
+            detectionOverlay.setAnalysis(null)
+            status.text = "تم اختيار نمط 9 Ball. أعد التحليل لحساب المسارات."
             detectionOverlay.setModeLabel("9 Ball")
         }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(modeControls, LinearLayout.LayoutParams(-1, -2))
@@ -61,13 +64,13 @@ class MainActivity : Activity() {
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         controls.addView(makeButton("اختيار صورة") { chooseTableImage() },
             LinearLayout.LayoutParams(0, -2, 1f))
-        controls.addView(makeButton("تحليل الكرات تلقائيًا") { analyzeCurrentImage() },
+        controls.addView(makeButton("تحليل الكرات والمسارات") { analyzeCurrentImage() },
             LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(controls, LinearLayout.LayoutParams(-1, -2))
 
         status = TextView(this).apply {
-            text = "اختر صورة الطاولة، وسيكتشف التطبيق الكرات تلقائيًا."
-            textSize = 14f
+            text = "اختر لقطة للطاولة؛ سيحاول التطبيق اكتشاف الكرات وحساب أفضل مسار مباشر."
+            textSize = 13f
             gravity = Gravity.CENTER
             setTextColor(0xFFE0E0E0.toInt())
             setPadding(4, 8, 4, 8)
@@ -115,7 +118,7 @@ class MainActivity : Activity() {
                 FileOutputStream(savedFile).use { output -> input.copyTo(output) }
             }
             displaySavedImage(savedFile)
-            status.text = "تم حفظ الصورة داخل التطبيق. اضغط تحليل الكرات تلقائيًا."
+            status.text = "تم حفظ الصورة. اضغط تحليل الكرات والمسارات."
         } catch (_: Exception) {
             status.text = "تعذر حفظ الصورة. اختر صورة أخرى."
         }
@@ -126,7 +129,7 @@ class MainActivity : Activity() {
         if (savedFile.exists() && savedFile.length() > 0L) {
             try {
                 displaySavedImage(savedFile)
-                status.text = "تم استرجاع الصورة المحفوظة. اضغط تحليل الكرات تلقائيًا."
+                status.text = "تم استرجاع الصورة المحفوظة. اضغط تحليل الكرات والمسارات."
             } catch (_: Exception) {
                 status.text = "تعذر استرجاع الصورة. اختر صورة جديدة."
             }
@@ -140,6 +143,7 @@ class MainActivity : Activity() {
         imageView.setImageBitmap(bitmap)
         detectionOverlay.setImageSize(bitmap.width, bitmap.height)
         detectionOverlay.setDetections(emptyList())
+        detectionOverlay.setAnalysis(null)
     }
 
     private fun analyzeCurrentImage() {
@@ -151,7 +155,8 @@ class MainActivity : Activity() {
         if (isAnalyzing) return
         isAnalyzing = true
         detectionOverlay.setDetections(emptyList())
-        status.text = "جارٍ فحص الصورة والبحث عن الكرات تلقائيًا..."
+        detectionOverlay.setAnalysis(null)
+        status.text = "جارٍ اكتشاف الكرات وقراءة الأرقام..."
         Thread {
             val geometricDetections = try {
                 BallImageDetector.detect(bitmap)
@@ -161,16 +166,41 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (geometricDetections.isEmpty()) {
                     isAnalyzing = false
-                    status.text = "لم أعثر على كرات مؤكدة. جرّب لقطة شاشة أوضح للطاولة كاملة."
+                    status.text = "لم يتم العثور على كرات مرشحة. جرّب لقطة أوضح للطاولة كاملة."
                 } else {
-                    status.text = "عُثر على ${geometricDetections.size} مرشحًا. جارٍ قراءة الأرقام والألوان..."
+                    status.text = "تم العثور على ${geometricDetections.size} مرشحًا؛ جارٍ قراءة الأرقام وحساب المسارات..."
                     PoolBallVisualRecognizer.recognizeAsync(bitmap, geometricDetections, gameMode) { recognized ->
                         runOnUiThread {
                             isAnalyzing = false
                             detectionOverlay.setDetections(recognized)
-                            val numbered = recognized.count { it.number != null }
-                            val cue = recognized.count { it.group == BallGroup.CUE }
-                            status.text = "اكتمل الفحص: ${recognized.size} كرة مرشحة، ${numbered} رقم مقروء، ${cue} بيضاء مؤكدة بصريًا. راجع العلامات؛ النتيجة تجريبية."
+                            val input = AutomaticShotInputFactory.create(
+                                recognized, bitmap.width, bitmap.height, gameMode
+                            )
+                            if (input == null) {
+                                detectionOverlay.setAnalysis(null)
+                                val cueFound = recognized.any {
+                                    it.group == BallGroup.CUE || it.colorName == "أبيض"
+                                }
+                                status.text = if (!cueFound) {
+                                    "تم كشف ${recognized.size} مرشحًا، لكن لم يتم تأكيد الكرة البيضاء ورقم كرة هدف. لا يمكن رسم ضربة موثوقة."
+                                } else {
+                                    "تم كشف الكرة البيضاء، لكن لم تُقرأ أرقام كرات الهدف بوضوح كافٍ لحساب ضربة قانونية."
+                                }
+                            } else {
+                                val analysis = AutomaticShotEngine.analyze(
+                                    input.geometry,
+                                    input.balls,
+                                    gameMode,
+                                    AutomaticShotSettings(estimatedCueSpeed = 0.55f)
+                                )
+                                detectionOverlay.setAnalysis(analysis)
+                                val best = analysis.bestShot
+                                status.text = if (best == null) {
+                                    "لم يظهر مسار مباشر قانوني: ${analysis.explanation}. ستضاف مسارات الارتداد والضربات المركبة في المرحلة التالية."
+                                } else {
+                                    "أفضل مسار مبدئي: الكرة ${best.shot.targetBall.number} إلى الجيب ${best.shot.pocket.id}. الخط السماوي للبيضاء والبرتقالي للهدف. المسار تقديري وغير معاير."
+                                }
+                            }
                         }
                     }
                 }
@@ -183,6 +213,7 @@ class MainActivity : Activity() {
         private var imageWidth = 0
         private var imageHeight = 0
         private var detections: List<DetectedBall> = emptyList()
+        private var analysis: AutomaticAnalysis? = null
         private var modeLabel = "8 Ball"
 
         fun setImageSize(w: Int, h: Int) {
@@ -201,12 +232,76 @@ class MainActivity : Activity() {
             invalidate()
         }
 
+        fun setAnalysis(value: AutomaticAnalysis?) {
+            analysis = value
+            invalidate()
+        }
+
         private fun imageTransform(): FloatArray {
             if (imageWidth <= 0 || imageHeight <= 0) return floatArrayOf(1f, 0f, 0f)
             val scale = min(width.toFloat() / imageWidth, height.toFloat() / imageHeight)
             val left = (width - imageWidth * scale) / 2f
             val top = (height - imageHeight * scale) / 2f
             return floatArrayOf(scale, left, top)
+        }
+
+        private fun screenPoint(point: TablePoint, scale: Float, left: Float, top: Float): Pair<Float, Float> =
+            Pair(left + point.x * imageWidth * scale, top + point.y * imageHeight * scale)
+
+        private fun drawSimulationPath(
+            canvas: Canvas,
+            points: List<MotionPoint>,
+            color: Int,
+            scale: Float,
+            left: Float,
+            top: Float
+        ) {
+            if (points.size < 2) return
+            val path = Path()
+            points.forEachIndexed { index, point ->
+                val p = screenPoint(point.position, scale, left, top)
+                if (index == 0) path.moveTo(p.first, p.second) else path.lineTo(p.first, p.second)
+            }
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 4f
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.color = color
+            paint.pathEffect = null
+            canvas.drawPath(path, paint)
+        }
+
+        private fun drawShotPaths(canvas: Canvas, scale: Float, left: Float, top: Float) {
+            val best = analysis?.bestShot ?: return
+            val cueStart = screenPoint(best.shot.cueBall.position, scale, left, top)
+            val ghost = screenPoint(best.shot.ghostBallCenter, scale, left, top)
+            val target = screenPoint(best.shot.targetBall.position, scale, left, top)
+            val pocket = screenPoint(best.shot.pocket.center, scale, left, top)
+
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 3f
+            paint.color = Color.CYAN
+            paint.pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
+            canvas.drawLine(cueStart.first, cueStart.second, ghost.first, ghost.second, paint)
+            paint.pathEffect = null
+
+            paint.color = 0xFFFF9800.toInt()
+            canvas.drawLine(target.first, target.second, pocket.first, pocket.second, paint)
+
+            best.simulation.paths[best.shot.cueBall.number]?.let {
+                drawSimulationPath(canvas, it, 0xFF00E5FF.toInt(), scale, left, top)
+            }
+            best.simulation.paths[best.shot.targetBall.number]?.let {
+                drawSimulationPath(canvas, it, 0xFFFFB74D.toInt(), scale, left, top)
+            }
+
+            paint.style = Paint.Style.FILL
+            paint.color = Color.WHITE
+            canvas.drawCircle(ghost.first, ghost.second, 6f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 3f
+            paint.color = 0xFF76FF03.toInt()
+            canvas.drawCircle(pocket.first, pocket.second, 12f, paint)
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -217,7 +312,9 @@ class MainActivity : Activity() {
             val left = transform[1]
             val top = transform[2]
 
-            detections.forEachIndexed { index, ball ->
+            drawShotPaths(canvas, scale, left, top)
+
+            detections.forEach { ball ->
                 val cx = left + ball.x * scale
                 val cy = top + ball.y * scale
                 val radius = ball.radius * scale
