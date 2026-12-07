@@ -9,6 +9,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Color
+import java.io.File
+import java.io.FileOutputStream
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -111,6 +113,7 @@ class MainActivity : Activity() {
         imageFrame.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         root.addView(imageFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        restoreSavedImage()
     }
 
     private fun makeButton(label: String, action: () -> Unit): Button =
@@ -134,22 +137,40 @@ class MainActivity : Activity() {
         if (requestCode != REQUEST_IMAGE || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try {
-            val bitmap = contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it) }
-            if (bitmap == null) {
-                status.text = "تعذرت قراءة الصورة. جرّب صورة أخرى."
-                return
+            val savedFile = File(filesDir, "selected_pool_table.jpg")
+            contentResolver.openInputStream(uri).use { input ->
+                requireNotNull(input) { "تعذر فتح الصورة المختارة" }
+                FileOutputStream(savedFile).use { output -> input.copyTo(output) }
             }
-            currentBitmap = bitmap
-            imageView.setImageBitmap(bitmap)
-            manualBalls.clear()
-            manualMode = false
-            overlay.setImageSize(bitmap.width, bitmap.height)
-            overlay.setBalls(manualBalls)
-            overlay.setManualMode(false)
-            status.text = "تم تحميل الصورة. اضغط بدء التحديد ثم المس مركز كل كرة."
+            displaySavedImage(savedFile)
+            status.text = "تم حفظ الصورة داخل التطبيق، وستبقى محفوظة عند إغلاقه."
         } catch (_: Exception) {
-            status.text = "تعذر فتح الصورة. اختر صورة أخرى."
+            status.text = "تعذر حفظ الصورة. تأكد من أن الصورة متاحة ثم حاول مجددًا."
         }
+    }
+
+    private fun restoreSavedImage() {
+        val savedFile = File(filesDir, "selected_pool_table.jpg")
+        if (savedFile.exists() && savedFile.length() > 0L) {
+            try {
+                displaySavedImage(savedFile)
+                status.text = "تم استرجاع الصورة المحفوظة من قبل."
+            } catch (_: Exception) {
+                status.text = "تعذر استرجاع الصورة المحفوظة. اختر صورة جديدة."
+            }
+        }
+    }
+
+    private fun displaySavedImage(file: File) {
+        val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+            ?: throw IllegalStateException("الصورة المحفوظة غير صالحة")
+        currentBitmap = bitmap
+        imageView.setImageBitmap(bitmap)
+        manualBalls.clear()
+        manualMode = false
+        overlay.setImageSize(bitmap.width, bitmap.height)
+        overlay.setBalls(manualBalls)
+        overlay.setManualMode(false)
     }
 
     private fun showBallTypePicker(x: Float, y: Float) {
