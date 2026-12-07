@@ -15,6 +15,7 @@ data class PoolBall(
         require((number == 0 && group == BallGroup.CUE) ||
             (number == 8 && group == BallGroup.EIGHT) ||
             (number in 1..7 && group == BallGroup.SOLID) ||
+            (number == 8 && (group == BallGroup.EIGHT || group == BallGroup.SOLID)) ||
             (number in 9..15 && group == BallGroup.STRIPE))
     }
 
