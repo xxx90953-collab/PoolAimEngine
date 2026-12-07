@@ -101,3 +101,26 @@ The dataset includes break layouts and observed ball trajectories, supporting a 
 ## Implementation decision
 
 Do not add the pix2pockets `.pt` checkpoint directly to Android: it is PyTorch, trained on a different visual domain, and has not been exported or validated on this game's screenshots. The game-specific Roboflow labels are the better starting point for detector training, but a deployable detector artifact and licensing/export checks are still required. The immediate engineering priority is replacing the guessed full-screen table geometry and generic circle-only perception with a calibrated table model and a game-specific detector.
+
+## Follow-up integration (2026-12-07)
+
+### Algorithms integrated into the Android app
+
+- AimDirectionStabilizer uses circular-angle interpolation, confidence weighting, and rejects abrupt low-confidence flips. FloatingOverlayService now applies it to the visual cue-line estimate. This reduces frame-to-frame jitter; it does not prove the visual line detector has found the actual in-game guide.
+- ShotQualityEvaluator ranks simulated candidates using target pocket capture, cue-ball scratch/near-pocket risk, cut-angle difficulty, and a bank-shot complexity penalty. AutomaticShotEngine uses this evaluator while retaining the existing automatic route enumeration.
+- AimDirectionStabilizerTest covers initial acceptance, low-confidence direction flips, and reset.
+
+### Important unresolved limitations
+
+- The current aim-line detector remains a contrast-based heuristic and can mistake cue-stick graphics, table markings, or UI art for the aim guide. A game screenshot test set is required before trusting it.
+- The Android service still performs ball detection/OCR on its existing throttled frame cadence; the live aim display is not yet a high-frame-rate tracker.
+- The physics scoring uses approximate, uncalibrated game parameters. A simulated pocket event is not a measured in-game pot probability.
+- The public datasets/repositories reviewed above are research starting points only. No compatible, licensed, trained 8 Ball Pool screenshot detector has been added. Do not describe the app as having a trained AI model.
+
+### References used
+
+- pix2pockets (DTU research): https://arxiv.org/abs/2504.12045 and https://github.com/viktorseba/pix2pockets
+- Miniclip 8 Ball Pool CV analysis: https://github.com/brandonabela/8-Ball-Pool-Analysis
+- 8-ball dataset and CV experiments: https://github.com/sarataboas/8_BallPool_ComputerVision
+- Google ML Kit custom object detection: https://developers.google.com/ml-kit/vision/object-detection/custom-models/android
+- Google LiteRT Android runtime: https://developers.google.com/edge/litert/android
