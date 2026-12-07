@@ -1,0 +1,67 @@
+package com.example.poolaimapp
+
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Converts only visually numbered balls (and a visually white cue ball) into
+ * physics inputs. Unknown detections are never assigned invented numbers.
+ *
+ * The first table rectangle is a provisional screenshot-space estimate. It
+ * must be replaced by table-rail/pocket vision before routes are considered
+ * calibrated or game-accurate.
+ */
+object AutomaticShotInputFactory {
+    data class Input(
+        val geometry: TableGeometry,
+        val balls: List<PoolBall>,
+        val acceptedDetections: List<DetectedBall>
+    )
+
+    fun create(
+        detections: List<DetectedBall>,
+        imageWidth: Int,
+        imageHeight: Int,
+        mode: PoolGameMode
+    ): Input? {
+        if (imageWidth <= 0 || imageHeight <= 0) return null
+
+        val identified = detections.mapNotNull { detection ->
+            val number = when {
+                detection.group == BallGroup.CUE || detection.colorName == "أبيض" -> 0
+                detection.number != null &&
+                    (mode == PoolGameMode.EIGHT_BALL && detection.number in 1..15 ||
+                     mode == PoolGameMode.NINE_BALL && detection.number in 1..9) -> detection.number
+                else -> null
+            } ?: return@mapNotNull null
+
+            val group = if (number == 0) BallGroup.CUE else PoolBall.groupFor(number, mode)
+            val normalized = TablePoint(
+                (detection.x / imageWidth.toFloat()).coerceIn(0f, 1f),
+                (detection.y / imageHeight.toFloat()).coerceIn(0f, 1f)
+            )
+            Triple(
+                PoolBall(number, normalized, detection.radius / min(imageWidth, imageHeight).toFloat(), group),
+                detection,
+                detection.confidence
+            )
+        }.sortedByDescending { it.third }
+
+        // Keep one observation per ball number; prefer the strongest OCR/color result.
+        val unique = identified.distinctBy { it.first.number }
+        val cue = unique.firstOrNull { it.first.isCueBall } ?: return null
+        val objects = unique.filter { it.first.isTargetBall }
+        if (objects.isEmpty()) return null
+
+        val allBalls = listOf(cue.first) + objects.map { it.first }
+        val radius = allBalls.map { it.radius }.sorted().let { it[it.size / 2] }
+        val bounds = TableBounds(0.035f, 0.075f, 0.965f, 0.925f)
+        val geometry = TableGeometry.rectangularSixPocket(bounds, max(radius, 0.001f))
+
+        return Input(
+            geometry = geometry,
+            balls = allBalls,
+            acceptedDetections = unique.map { it.second }
+        )
+    }
+}
