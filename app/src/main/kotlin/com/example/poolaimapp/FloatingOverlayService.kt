@@ -158,7 +158,15 @@ class FloatingOverlayService : Service() {
                 .sortedByDescending { it.radius }
                 .take(MAX_BALL_CANDIDATES)
             if (candidates.isEmpty()) {
-                Handler(Looper.getMainLooper()).post { overlay?.setFrame(emptyList(), null, "أبحث عن الكرات...") }
+                val tracked = gameStateTracker.update(emptyList())
+                val message = if (tracked.detections.isEmpty()) {
+                    "أبحث عن الكرات..."
+                } else {
+                    "أحتفظ مؤقتًا بآخر مواقع الكرات..."
+                }
+                Handler(Looper.getMainLooper()).post {
+                    overlay?.setFrame(tracked.detections, null, message)
+                }
                 processing = false
                 return
             }
@@ -167,7 +175,7 @@ class FloatingOverlayService : Service() {
                     val tracked = gameStateTracker.update(recognized)
                     val input = if (tracked.isSettled) {
                         AutomaticShotInputFactory.create(
-                            tracked.detections, source.width, source.height, PoolGameMode.EIGHT_BALL
+                            tracked.identifiedDetections, source.width, source.height, PoolGameMode.EIGHT_BALL
                         )
                     } else null
                     val analysis = input?.let {
@@ -180,8 +188,9 @@ class FloatingOverlayService : Service() {
                     }
                     val message = when {
                         tracked.detections.isEmpty() -> "أبحث عن حالة الطاولة..."
+                        tracked.identifiedDetections.isEmpty() -> "تم رصد أجسام كروية — أتعرف على هويتها..."
                         !tracked.isSettled -> "أتتبع حركة الكرات — أنتظر استقرار الطاولة"
-                        input == null -> "الحالة مستقرة — أحتاج تمييز الكرة البيضاء وأرقام الكرات"
+                        input == null -> "الحالة مستقرة — أحتاج تأكيد الكرة البيضاء وكرات الهدف"
                         analysis?.bestShot == null -> "تم تحديث حالة الطاولة — لا يوجد مسار قانوني واضح"
                         else -> "تم تحليل الحالة المستقرة — المسار تقديري ويحتاج معايرة"
                     }
