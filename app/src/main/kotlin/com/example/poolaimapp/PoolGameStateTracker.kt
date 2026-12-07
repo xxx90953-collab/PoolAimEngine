@@ -39,7 +39,7 @@ class PoolGameStateTracker(
     fun update(observations: List<DetectedBall>): TrackedTableFrame {
         val identified = observations.mapNotNull { item ->
             val id = when {
-                item.colorName == "أبيض" || item.group == BallGroup.CUE -> 0
+                (item.colorName == "أبيض" && item.confidence >= 0.75f) || item.group == BallGroup.CUE -> 0
                 item.number != null && item.number in 1..15 -> item.number
                 else -> null
             } ?: return@mapNotNull null
