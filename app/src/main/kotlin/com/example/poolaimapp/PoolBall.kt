@@ -10,13 +10,16 @@ data class PoolBall(
     val group: BallGroup
 ) {
     init {
-        require(number in 0..15)
+        require(number <= 15)
         require(radius > 0f)
-        require((number == 0 && group == BallGroup.CUE) ||
+        require(
+            (number < 0 && group == BallGroup.NONE) ||
+            (number == 0 && group == BallGroup.CUE) ||
             (number == 8 && group == BallGroup.EIGHT) ||
             (number in 1..7 && group == BallGroup.SOLID) ||
-            (number == 8 && (group == BallGroup.EIGHT || group == BallGroup.SOLID)) ||
-            (number in 9..15 && group == BallGroup.STRIPE))
+            (number == 8 && group == BallGroup.SOLID) ||
+            (number in 9..15 && group == BallGroup.STRIPE)
+        )
     }
 
     val isCueBall: Boolean get() = number == 0
