@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
@@ -140,8 +141,7 @@ class FloatingOverlayService : Service() {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMIT,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START }
         wm.addView(view, params)
@@ -157,7 +157,7 @@ class FloatingOverlayService : Service() {
                 .sortedByDescending { it.radius }
                 .take(MAX_BALL_CANDIDATES)
             if (candidates.isEmpty()) {
-                runOnUiThread { overlay?.setFrame(emptyList(), null, "أبحث عن الكرات...") }
+                Handler(Looper.getMainLooper()).post { overlay?.setFrame(emptyList(), null, "أبحث عن الكرات...") }
                 processing = false
                 return
             }
@@ -179,10 +179,10 @@ class FloatingOverlayService : Service() {
                         analysis?.bestShot == null -> "تم التعرف على الكرات — لا يوجد مسار مؤكد الآن"
                         else -> "تم تحديث المسار تلقائيًا — التقدير يحتاج معايرة"
                     }
-                    runOnUiThread { overlay?.setFrame(recognized, analysis, message) }
+                    Handler(Looper.getMainLooper()).post { overlay?.setFrame(recognized, analysis, message) }
                 } catch (error: Exception) {
                     Log.e(TAG, "Frame analysis failed", error)
-                    runOnUiThread { overlay?.setFrame(recognized, null, "تعذر حساب المسار لهذه اللقطة") }
+                    Handler(Looper.getMainLooper()).post { overlay?.setFrame(recognized, null, "تعذر حساب المسار لهذه اللقطة") }
                 } finally {
                     source.recycle()
                     processing = false
