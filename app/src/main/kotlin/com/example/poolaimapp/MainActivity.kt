@@ -198,7 +198,7 @@ class MainActivity : Activity() {
                                 status.text = if (best == null) {
                                     "لم يظهر مسار مباشر قانوني: ${analysis.explanation}. ستضاف مسارات الارتداد والضربات المركبة في المرحلة التالية."
                                 } else {
-                                    "أفضل مسار مبدئي: الكرة ${best.shot.targetBall.number} إلى الجيب ${best.shot.pocket.id}. الخط السماوي للبيضاء والبرتقالي للهدف. المسار تقديري وغير معاير."
+                                    "أفضل مسار ${if (best.shot.isBankShot) "بارتداد عن الحافة" else "مباشر"}: الكرة ${best.shot.targetBall.number} إلى الجيب ${best.shot.pocket.id}. السماوي للبيضاء والبرتقالي للهدف، والنقطة البنفسجية موضع الارتداد. المسار تقديري وغير معاير."
                                 }
                             }
                         }
@@ -287,7 +287,27 @@ class MainActivity : Activity() {
             paint.pathEffect = null
 
             paint.color = 0xFFFF9800.toInt()
-            canvas.drawLine(target.first, target.second, pocket.first, pocket.second, paint)
+            val route = best.shot.targetWaypoints
+            if (route.size >= 2) {
+                val targetRoute = Path()
+                route.forEachIndexed { index, point ->
+                    val screen = screenPoint(point, scale, left, top)
+                    if (index == 0) targetRoute.moveTo(screen.first, screen.second)
+                    else targetRoute.lineTo(screen.first, screen.second)
+                }
+                paint.strokeWidth = 4f
+                canvas.drawPath(targetRoute, paint)
+                if (best.shot.isBankShot && route.size >= 3) {
+                    val bounce = screenPoint(route[1], scale, left, top)
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.MAGENTA
+                    canvas.drawCircle(bounce.first, bounce.second, 8f, paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.color = 0xFFFF9800.toInt()
+                }
+            } else {
+                canvas.drawLine(target.first, target.second, pocket.first, pocket.second, paint)
+            }
 
             best.simulation.paths[best.shot.cueBall.number]?.let {
                 drawSimulationPath(canvas, it, 0xFF00E5FF.toInt(), scale, left, top)
