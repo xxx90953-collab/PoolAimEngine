@@ -40,6 +40,7 @@ class FloatingOverlayService : Service() {
     private var overlay: LiveAimOverlay? = null
     private var windowManager: WindowManager? = null
     private var processing = false
+    private val gameStateTracker = PoolGameStateTracker()
     private var lastAnalysisAt = 0L
     private var screenWidth = 0
     private var screenHeight = 0
@@ -163,9 +164,12 @@ class FloatingOverlayService : Service() {
             }
             PoolBallVisualRecognizer.recognizeAsync(source, candidates, PoolGameMode.EIGHT_BALL) { recognized ->
                 try {
-                    val input = AutomaticShotInputFactory.create(
-                        recognized, source.width, source.height, PoolGameMode.EIGHT_BALL
-                    )
+                    val tracked = gameStateTracker.update(recognized)
+                    val input = if (tracked.isSettled) {
+                        AutomaticShotInputFactory.create(
+                            tracked.detections, source.width, source.height, PoolGameMode.EIGHT_BALL
+                        )
+                    } else null
                     val analysis = input?.let {
                         AutomaticShotEngine.analyze(
                             it.geometry,
@@ -175,11 +179,15 @@ class FloatingOverlayService : Service() {
                         )
                     }
                     val message = when {
-                        input == null -> "تم رصد ${recognized.size} جسمًا — أتحقق من الكرة البيضاء والأرقام"
-                        analysis?.bestShot == null -> "تم التعرف على الكرات — لا يوجد مسار مؤكد الآن"
-                        else -> "تم تحديث المسار تلقائيًا — التقدير يحتاج معايرة"
+                        tracked.detections.isEmpty() -> "أبحث عن حالة الطاولة..."
+                        !tracked.isSettled -> "أتتبع حركة الكرات — أنتظر استقرار الطاولة"
+                        input == null -> "الحالة مستقرة — أحتاج تمييز الكرة البيضاء وأرقام الكرات"
+                        analysis?.bestShot == null -> "تم تحديث حالة الطاولة — لا يوجد مسار قانوني واضح"
+                        else -> "تم تحليل الحالة المستقرة — المسار تقديري ويحتاج معايرة"
                     }
-                    Handler(Looper.getMainLooper()).post { overlay?.setFrame(recognized, analysis, message) }
+                    Handler(Looper.getMainLooper()).post {
+                        overlay?.setFrame(tracked.detections, analysis, message)
+                    }
                 } catch (error: Exception) {
                     Log.e(TAG, "Frame analysis failed", error)
                     Handler(Looper.getMainLooper()).post { overlay?.setFrame(recognized, null, "تعذر حساب المسار لهذه اللقطة") }
@@ -242,6 +250,7 @@ class FloatingOverlayService : Service() {
         overlay?.let { view ->
             try { if (view.isAttachedToWindow) windowManager?.removeView(view) } catch (_: Exception) {}
         }
+        gameStateTracker.reset()
         workerThread?.quitSafely()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
