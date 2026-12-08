@@ -112,7 +112,7 @@ class LiveAimOverlay(context: Context) : View(context) {
             )
         }
 
-        balls.forEach { ball ->
+        balls.filter { it.confidence >= 0.80f }.forEach { ball ->
             val x = screenX(ball.x, frameWidth)
             val y = screenY(ball.y, frameHeight)
             val radius = ball.radius * width / frameWidth.toFloat()
