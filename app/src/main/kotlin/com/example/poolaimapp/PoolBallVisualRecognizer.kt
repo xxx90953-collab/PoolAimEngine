@@ -89,13 +89,9 @@ object PoolBallVisualRecognizer {
             stripeRatio >= 0.22f -> BallGroup.STRIPE
             else -> BallGroup.SOLID
         }
-        val confidence = when {
-            colorName == "أبيض" -> 0.82f
-            readNumber != null -> 0.88f
-            colorName == "أسود" -> 0.72f
-            stripeRatio >= 0.22f -> 0.48f
-            else -> 0.42f
-        }
+        // Keep the detector's geometric confidence. OCR/color classification
+        // describes identity, but must not make a weak circle look like a real ball.
+        val confidence = ball.confidence
         return ball.copy(
             number = readNumber,
             group = inferredGroup,
