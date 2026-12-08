@@ -25,7 +25,7 @@ object PoolShotPlanner {
         assignedGroup: BallGroup? = null
     ): List<PlannedShot> = findShots(geometry, balls, mode, assignedGroup, includeBanks = false)
 
-    /** Direct and one-cushion bank routes, with geometric obstruction checks. */
+    /** Direct and one-cushion bank routes; every detected ball is collision-tested. */
     fun findShots(
         geometry: TableGeometry,
         balls: Collection<PoolBall>,
@@ -36,13 +36,13 @@ object PoolShotPlanner {
         val cue = balls.firstOrNull { it.isCueBall } ?: return emptyList()
         val objects = balls.filter { it.isTargetBall }
         val results = mutableListOf<PlannedShot>()
-        // Anonymous detections are obstacles, but never legal shot targets.
-        val obstacles = balls.filterNot { it.isCueBall }
 
+        // Keep unknown-number detections in the obstacle set. They can block either
+        // leg of a shot, but PoolRules never makes them legal target balls.
         for (target in objects) {
             if (!PoolRules.legalFirstContact(mode, balls, target, assignedGroup)) continue
             for (pocket in geometry.pockets) {
-                val direct = buildCandidate(geometry, cue, target, pocket, listOf(pocket.center), obstacles, false)
+                val direct = buildCandidate(geometry, cue, target, pocket, listOf(pocket.center), balls, false)
                 if (direct != null) results += direct
                 if (includeBanks) {
                     for (wall in Wall.values()) {
@@ -50,7 +50,7 @@ object PoolShotPlanner {
                             ?: continue
                         val candidate = buildCandidate(
                             geometry, cue, target, pocket,
-                            listOf(bounce, pocket.center), obstacles, true
+                            listOf(bounce, pocket.center), balls, true
                         )
                         if (candidate != null) results += candidate
                     }
@@ -114,7 +114,7 @@ object PoolShotPlanner {
         target: PoolBall,
         pocket: TablePocket,
         route: List<TablePoint>,
-        allObjects: Collection<PoolBall>,
+        allBalls: Collection<PoolBall>,
         bank: Boolean
     ): PlannedShot? {
         val firstWaypoint = route.first()
@@ -130,12 +130,17 @@ object PoolShotPlanner {
         )
         if (!geometry.isBallInside(ghost)) return null
 
-        val obstacles = allObjects.filter { it.number != target.number }
-        if (hasBlockingBall(cue.position, ghost, cue.radius, obstacles)) return null
+        // The cue leg excludes the moving cue and intended first-contact target.
+        val cueLegObstacles = allBalls.filter { it.number != cue.number && it.number != target.number }
+        if (hasBlockingBall(cue.position, ghost, cue.radius, cueLegObstacles)) return null
+
+        // The object-ball leg must also consider the cue ball: after contact it is
+        // a separate physical ball and can obstruct the target's route to the pocket.
+        val objectLegObstacles = allBalls.filter { it.number != target.number }
         var routeStart = target.position
         var targetDistance = 0f
         for (waypoint in route) {
-            if (hasBlockingBall(routeStart, waypoint, target.radius, obstacles)) return null
+            if (hasBlockingBall(routeStart, waypoint, target.radius, objectLegObstacles)) return null
             targetDistance += routeStart.distanceTo(waypoint)
             routeStart = waypoint
         }
@@ -156,8 +161,10 @@ object PoolShotPlanner {
         obstacles: Collection<PoolBall>
     ): Boolean {
         return obstacles.any { obstacle ->
-            val clearance = movingRadius + obstacle.radius
-            distanceFromPointToSegment(obstacle.position, start, end) < max(movingRadius * 0.90f, clearance * 0.92f)
+            val requiredClearance = movingRadius + obstacle.radius
+            // Allow only a tiny floating-point tolerance, not the previous 8% overlap.
+            distanceFromPointToSegment(obstacle.position, start, end) <
+                max(0f, requiredClearance - 0.00001f)
         }
     }
 

@@ -18,7 +18,8 @@ class AutomaticShotInputFactoryTest {
         )
 
         val input = AutomaticShotInputFactory.create(
-            detections, 1000, 1000, PoolGameMode.EIGHT_BALL
+            detections, 1000, 1000, PoolGameMode.EIGHT_BALL,
+            TableBounds(0.05f, 0.05f, 0.95f, 0.95f)
         )
 
         assertTrue(input != null)

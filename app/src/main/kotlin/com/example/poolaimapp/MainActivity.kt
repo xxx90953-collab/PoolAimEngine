@@ -234,7 +234,9 @@ class MainActivity : Activity() {
                             isAnalyzing = false
                             detectionOverlay.setDetections(recognized)
                             val input = AutomaticShotInputFactory.create(
-                                recognized, bitmap.width, bitmap.height, gameMode
+                                recognized, bitmap.width, bitmap.height, gameMode,
+                                detectedBounds = PoolTableVisionDetector.detect(bitmap)
+                                    ?.takeIf { it.confidence >= 0.20f }?.bounds
                             )
                             if (input == null) {
                                 detectionOverlay.setAnalysis(null)

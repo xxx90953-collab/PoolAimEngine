@@ -174,9 +174,11 @@ class FloatingOverlayService : Service() {
             PoolBallVisualRecognizer.recognizeAsync(source, candidates, PoolGameMode.EIGHT_BALL) { recognized ->
                 try {
                     val tracked = gameStateTracker.update(recognized)
-                    val input = if (tracked.isSettled) {
+                    val tableVision = if (tracked.isSettled) PoolTableVisionDetector.detect(source) else null
+                    val input = if (tracked.isSettled && tableVision != null && tableVision.confidence >= 0.20f) {
                         AutomaticShotInputFactory.create(
-                            tracked.identifiedDetections, source.width, source.height, PoolGameMode.EIGHT_BALL
+                            tracked.identifiedDetections, source.width, source.height,
+                            PoolGameMode.EIGHT_BALL, tableVision.bounds
                         )
                     } else null
                     val analysis = input?.let {
@@ -198,7 +200,8 @@ class FloatingOverlayService : Service() {
                         tracked.detections.isEmpty() -> "أبحث عن حالة الطاولة..."
                         tracked.identifiedDetections.isEmpty() -> "تم رصد أجسام كروية — أتعرف على هويتها..."
                         !tracked.isSettled -> "أتتبع حركة الكرات — أنتظر استقرار الطاولة"
-                        input == null -> "الحالة مستقرة — أحتاج تأكيد الكرة البيضاء وكرات الهدف"
+                        tableVision == null || tableVision.confidence < 0.20f -> "أحدد حدود الطاولة — أوقفت حساب المسارات غير الموثوقة"
+                        input == null -> "الطاولة محددة — أحتاج تأكيد الكرة البيضاء وكرات الهدف"
                         analysis?.bestShot == null && liveProjection == null -> "تم تحديث الطاولة — أبحث عن اتجاه التصويب"
                         liveProjection != null && analysis?.bestShot != null -> "الأخضر تصويبك • الأصفر الهدف • البنفسجي مسار البيضاء • التلقائي محفوظ"
                         liveProjection != null -> "تم رصد اتجاه تصويبك — المسار التلقائي بانتظار تأكيد الكرات"
