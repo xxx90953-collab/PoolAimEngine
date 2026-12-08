@@ -90,6 +90,64 @@ class LiveAimOverlay(context: Context) : View(context) {
             canvas.drawCircle(pocket.x * scale * width / frameWidth, pocket.y * scale * height / frameHeight, 7f, paint)
         }
 
+        // Diagnostic fallback: always show a visible provisional route when the
+        // automatic planner/live cue detector has no result. This is explicitly
+        // a visual preview, not a calibrated pocket recommendation.
+        if (best == null && liveAim == null) {
+            val credible = balls.filter { it.confidence >= 0.78f }
+            val cue = credible.firstOrNull {
+                it.group == BallGroup.CUE || it.colorName == "أبيض"
+            }
+            val target = cue?.let { cueBall ->
+                credible.filter { it !== cueBall && it.group != BallGroup.CUE && it.colorName != "أبيض" }
+                    .minByOrNull { other ->
+                        val dx = other.x - cueBall.x
+                        val dy = other.y - cueBall.y
+                        dx * dx + dy * dy
+                    }
+            }
+            if (cue != null && target != null) {
+                val sx = width.toFloat() / frameWidth
+                val sy = height.toFloat() / frameHeight
+                val cueX = cue.x * sx
+                val cueY = cue.y * sy
+                val targetX = target.x * sx
+                val targetY = target.y * sy
+
+                paint.style = Paint.Style.STROKE
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.strokeWidth = 5f
+                paint.color = 0xFF00E676.toInt()
+                canvas.drawLine(cueX, cueY, targetX, targetY, paint)
+
+                // Choose the nearest corner/side pocket on the provisional play rectangle.
+                val pockets = listOf(
+                    Pair(frameWidth * 0.035f, frameHeight * 0.19f),
+                    Pair(frameWidth * 0.5f, frameHeight * 0.19f),
+                    Pair(frameWidth * 0.965f, frameHeight * 0.19f),
+                    Pair(frameWidth * 0.035f, frameHeight * 0.81f),
+                    Pair(frameWidth * 0.5f, frameHeight * 0.81f),
+                    Pair(frameWidth * 0.965f, frameHeight * 0.81f)
+                )
+                val pocket = pockets.minByOrNull { point ->
+                    val dx = point.first - target.x
+                    val dy = point.second - target.y
+                    dx * dx + dy * dy
+                }
+                if (pocket != null) {
+                    paint.color = 0xFFFFC107.toInt()
+                    canvas.drawLine(targetX, targetY, pocket.first * sx, pocket.second * sy, paint)
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(pocket.first * sx, pocket.second * sy, 7f, paint)
+                }
+                paint.style = Paint.Style.STROKE
+                paint.color = Color.CYAN
+                canvas.drawCircle(cueX, cueY, cue.radius * sx * 1.3f, paint)
+                paint.color = Color.YELLOW
+                canvas.drawCircle(targetX, targetY, target.radius * sx * 1.3f, paint)
+            }
+        }
+
         // Live user-aim projection uses separate colors so it never hides the automatic plan.
         liveAim?.let { projection ->
             paint.style = Paint.Style.STROKE
