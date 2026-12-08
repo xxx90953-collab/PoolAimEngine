@@ -52,8 +52,10 @@ object BallImageDetector {
 
         val shortSide = min(w, h).toFloat()
         val radii = ArrayList<Int>()
-        var radius = max(5, (shortSide * 0.012f).toInt())
-        val maxRadius = max(radius, (shortSide * 0.045f).toInt())
+        var radius = max(5, (shortSide * 0.010f).toInt())
+        // Pool balls occupy a narrow, predictable size band relative to the short screen side.
+        // Larger circles are usually HUD controls or decorative UI, not balls.
+        val maxRadius = max(radius, (shortSide * 0.028f).toInt())
         while (radius <= maxRadius) {
             radii.add(radius)
             radius = max(radius + 1, (radius * 1.18f).toInt())
@@ -65,8 +67,8 @@ object BallImageDetector {
         // the cloth hue, so different table themes remain supported.
         val roiLeft = (w * 0.035f).toInt()
         val roiRight = (w * 0.965f).toInt()
-        val roiTop = (h * 0.16f).toInt()
-        val roiBottom = (h * 0.84f).toInt()
+        val roiTop = (h * 0.19f).toInt()
+        val roiBottom = (h * 0.81f).toInt()
 
         val angles = 32
         val candidates = ArrayList<ScoredBall>()
@@ -100,14 +102,14 @@ object BallImageDetector {
                         if (ballLike[(cy + dy) * w + cx + dx]) interiorBall++
                     }
                     val interiorRatio = interiorBall.toFloat() / innerOffsets.size
-                    if (interiorRatio < 0.72f) continue
+                    if (interiorRatio < 0.84f) continue
 
                     var edgeBall = 0
                     for ((dx, dy) in edgeOffsets) {
                         if (ballLike[(cy + dy) * w + cx + dx]) edgeBall++
                     }
                     val edgeRatio = edgeBall.toFloat() / angles
-                    if (edgeRatio < 0.62f) continue
+                    if (edgeRatio < 0.72f) continue
 
                     // Measure the color jump across the proposed circular rim.
                     // This works on blue, green, red, or other table surfaces.
@@ -124,12 +126,12 @@ object BallImageDetector {
                         if (distance >= 42.0) strongBoundary++
                     }
                     val boundaryRatio = strongBoundary.toFloat() / angles
-                    if (boundaryRatio < 0.56f) continue
+                    if (boundaryRatio < 0.68f) continue
 
                     // Favor a filled interior, a visible circular rim, and a
                     // consistent color transition; never score table hue.
                     val score = interiorRatio * 0.42f + edgeRatio * 0.18f + boundaryRatio * 0.40f
-                    candidates.add(ScoredBall(cx.toFloat(), cy.toFloat(), r.toFloat(), score))
+                    if (score >= 0.78f) candidates.add(ScoredBall(cx.toFloat(), cy.toFloat(), r.toFloat(), score))
                 }
             }
         }
@@ -142,10 +144,10 @@ object BallImageDetector {
             val overlaps = accepted.any { kept ->
                 val dx = candidate.x - kept.x
                 val dy = candidate.y - kept.y
-                val limit = max(kept.radius, candidate.radius) * 0.82f
+                val limit = (kept.radius + candidate.radius) * 0.75f
                 dx * dx + dy * dy < limit * limit
             }
-            if (!overlaps) accepted.add(candidate)
+            if (!overlaps && accepted.size < 16) accepted.add(candidate)
         }
 
         val scaleX = source.width.toFloat() / w
@@ -156,7 +158,8 @@ object BallImageDetector {
                 it.x * scaleX,
                 it.y * scaleY,
                 it.radius * (scaleX + scaleY) * 0.5f,
-                detectedColor
+                detectedColor,
+                confidence = it.score.coerceIn(0f, 1f)
             )
         }.sortedBy { it.x }
     }
