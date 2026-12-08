@@ -115,10 +115,16 @@ object PoolTableVisionDetector {
             if (value < minimum || value < values[i - 1] || value < values[i + 1]) continue
             found += i to value
         }
-        return found.sortedByDescending { it.second }.fold(mutableListOf()) { kept, item ->
-            if (kept.none { abs(it.first - item.first) < extent * 0.025f }) kept.add(item)
-            kept
-        }.take(14)
+        val sorted = found.sortedByDescending { it.second }
+        val kept = mutableListOf<Pair<Int, Float>>()
+        for (candidate in sorted) {
+            val tooClose = kept.any { existing: Pair<Int, Float> ->
+                abs(existing.first - candidate.first) < extent * 0.025f
+            }
+            if (!tooClose) kept.add(candidate)
+            if (kept.size >= 14) break
+        }
+        return kept
     }
 
     private fun colorDistance(a: Int, b: Int): Float {
