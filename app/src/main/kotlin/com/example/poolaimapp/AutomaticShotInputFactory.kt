@@ -22,7 +22,8 @@ object AutomaticShotInputFactory {
         detections: List<DetectedBall>,
         imageWidth: Int,
         imageHeight: Int,
-        mode: PoolGameMode
+        mode: PoolGameMode,
+        detectedBounds: TableBounds?
     ): Input? {
         if (imageWidth <= 0 || imageHeight <= 0) return null
 
@@ -72,15 +73,10 @@ object AutomaticShotInputFactory {
 
         val allBalls = listOf(cue.first) + objects.map { it.first } + anonymous
         val radius = allBalls.map { it.radius }.sorted().let { it[it.size / 2] }
-        val scale = max(imageWidth, imageHeight).toFloat()
-        val imageRight = imageWidth / scale
-        val imageBottom = imageHeight / scale
-        val bounds = TableBounds(
-            imageRight * 0.035f,
-            imageBottom * 0.075f,
-            imageRight * 0.965f,
-            imageBottom * 0.925f
-        )
+        // Never infer table rails from screen percentages. Suppress shot planning
+        // whenever visual table calibration is unavailable or the cue ball is outside it.
+        val bounds = detectedBounds ?: return null
+        if (!bounds.containsCenter(cue.first.position, cue.first.radius)) return null
         val geometry = TableGeometry.rectangularSixPocket(bounds, max(radius, 0.001f))
 
         return Input(
